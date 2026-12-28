@@ -52,7 +52,7 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
                         `-- hub-panel   always running: screen, lights, power button
                               ^
               /run/hub/now    |  "menu quake", "quake", "off"
-              written by the menu and hub-launch; later, how the game goes
+              written by the menu and hub-launch; and in /run/hub/status, how the game goes
 ```
 
 * **One program has the TV at a time.** Raspberry DOOM's menu and game already take turns
@@ -73,12 +73,13 @@ the sound (ALSA) itself, on the same kernel. The hub starts it, and waits for it
 * **The menu is gone while a game runs**: it ends and gives back the screen, the inputs and its
   memory first, as Raspberry DOOM's does.
 * **The panel is all that is added.** All three games use every core, so it must not get in
-  their way: it runs at idle priority (`SCHED_IDLE`, as DOOM's own background work does) and wakes
-  about once a second. The lights hold still, so they need nothing. On a PC that is 0.4 ms of one
-  core each second; sending what changed on the screen takes up to 19 ms more, nearly all of it
-  spent asleep while the I2C controller works. **To check** on the Pi.
-* **Games will report through shared memory** (stage 3): storing a few numbers, no files and no
-  system calls in a frame.
+  their way: it runs at idle priority (`SCHED_IDLE`, as DOOM's own background work does). Ten times
+  a second it looks whether a number changed; it draws five times a second at most. On a PC that is
+  1 ms of one core each second; sending what changed on the screen takes up to 19 ms more, nearly all
+  of it spent asleep while the I2C controller works. **To check** on the Pi.
+* **Games report through shared memory** (`hub/common/hub_status.h`): after each picture they store
+  a few numbers, 8 ns on a PC, without files or system calls. The panel makes the rest out of them: the
+  frame rate, that the player was hurt.
 * **What isn't needed is off while playing**: copying from USB sticks, a file share, the infrared
   receiver.
 
@@ -109,8 +110,10 @@ keep working as images of their own.
   only while they save.
 * **`post-build.sh` adds what each game's image adds** around its packages: launchers, versions,
   DOOM's shareware episode and soundfont.
-* **DOOM's menu had no way out**, so it gets one: `hub/patches/doom`, a "Quit" that only shows
-  in the hub. It would do no harm in DOOM's own repository, and is better off there.
+* **`hub/patches` has the little that is changed in them**, all of it harmless on their own cards
+  and better off in their own repositories: DOOM's menu gets a "Quit", as it had no way out; and all
+  three tell the panel how the game goes. (Half-Life's health and ammo are its game code's business:
+  the engine reads them from the messages to the HUD.)
 * **For all three**: Half-Life's setting for the mouse (`usbhid.mousepoll=1`), and its safer loading
   of drivers at start-up. (Half-Life's own image doesn't have the second: its
   `etc/init.d/S10mdev` never got into the repository, because `*.d` in `.gitignore` matches the
@@ -136,7 +139,8 @@ hub/build.sh
 ```
 
 The result is `output-hub/images/sdcard.img`. It is a development image: root's password is `hub`,
-on the serial console and over SSH (Ethernet). `HUB_RELEASE=1 hub/build.sh` builds one without.
+on the serial console and over SSH (Ethernet). `HUB_RELEASE=1 hub/build.sh` builds one without
+(not tried yet).
 
 1. Write it to a card with Raspberry Pi Imager ("Use custom"), 4 GB or more.
 2. Start the Pi with it once. That makes the rest of the card into a drive called **HUBDATA**.
@@ -184,10 +188,12 @@ settings are in `hub.env` on HUBDATA, explained there: brightness, upside down, 
 the lights' strength, the time zone. `/tmp/hub-panel.log` says which parts it found.
 
 * **In the menu** the screen shows the game that is lit, and after a while the time; the lights
-  breathe in the game's colour. **In a game**: its page (name and time played for now), and the lights
-  hold still. The other pages are the Pi's temperatures, fan and SSD, and the clock.
-* The font is Raspberry DOOM's "Bespoke 5x5". The marine's face comes from the WAD, and will get worse
-  with his health (stage 3).
+  breathe in the game's colour. **In a game**: health, armour, ammo, map, frame rate and time played, and
+  in Quake the CD's track; before a level starts, its name. The lights hold still, but flash when the
+  player is hurt, and are dark red when he is dead. The other pages are the Pi's temperatures, fan and
+  SSD, and the clock.
+* The font is Raspberry DOOM's "Bespoke 5x5". The marine's face comes from the WAD: worse with less
+  health, and it shows when he is hit.
 * **Such screens burn in**: it is dimmed after a minute without a change, and dark after ten in
   the menu.
 * **The clock**: a development image sets it from the internet, once. The Pi keeps it as long as it
@@ -240,6 +246,9 @@ Each ends with something to try.
    merge into both Pi 5 device trees (Raspberry Pi's `dtmerge`). Not tried yet: all of the
    real hardware, and what the panel costs a game ("To prove it", above).*
 3. **The games talk to the panel.** Health, ammo, map, FPS; lights that flash when hurt.
+   *Built. DOOM and Quake in the emulator show what the TV shows. Half-Life on a PC: Valve's game code
+   on a free Quake map, where health, suit, clips, grenades, the crowbar and dying all come through.
+   Not tried yet: Half-Life with its own files, and Quake's CD track.*
 4. **The SSD.** Installs itself, takes games from a USB stick.
 5. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.

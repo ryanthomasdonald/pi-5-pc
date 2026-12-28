@@ -1,0 +1,62 @@
+--- a/WinQuake/cd_rquake.c
++++ b/WinQuake/cd_rquake.c
+@@ -209,6 +209,12 @@
+ 		CD_Ask (0, 0, 0);
+ }
+ 
++// the track playing now, 0 if none (for the game hub)
++int CDAudio_Track (void)
++{
++	return CD.playing && !CD.paused ? CD.track : 0;
++}
++
+ void CDAudio_Pause (void)
+ {
+ 	pthread_mutex_lock (&CD.lock);
+--- a/WinQuake/vid_rquake.c
++++ b/WinQuake/vid_rquake.c
+@@ -35,6 +35,7 @@
+ #include "platform/input.h"
+ #include "stats.h"
+ #include "video.h"
++#include "hub_status.h"		// the game hub's (pi-5-pc)
+ 
+ unsigned short	d_8to16table[256];
+ unsigned	d_8to24table[256];
+@@ -301,6 +302,28 @@
+ 	}
+ }
+ 
++int CDAudio_Track (void);
++
++// How it goes, for the front of the game hub's case
++static void VID_TellHub (void)
++{
++	hub_status	*hub = hub_status_open ();
++
++	if (!hub)
++		return;
++	hub->frames++;
++	hub->playing = cls.state == ca_connected && cls.signon == SIGNONS && !cls.demoplayback
++		&& cl.worldmodel;
++	if (!hub->playing)
++		return;
++	hub->health = cl.stats[STAT_HEALTH] > 0 ? cl.stats[STAT_HEALTH] : 0;
++	hub->armour = cl.stats[STAT_ARMOR];
++	hub->ammo = cl.stats[STAT_ACTIVEWEAPON] == IT_AXE ? -1 : cl.stats[STAT_AMMO];
++	hub->cd_track = CDAudio_Track ();
++	hub_status_map (hub, !strncmp (cl.worldmodel->name, "maps/", 5)
++		? cl.worldmodel->name + 5 : cl.worldmodel->name);
++}
++
+ void VID_Update (vrect_t *rects)
+ {
+ 	int		w, h;
+@@ -316,6 +339,7 @@
+ 	}
+ 	rv_present (vid.buffer);
+ 	rst_frame ();
++	VID_TellHub ();
+ 
+ 	if (vid_vsync.value != vsync_set)
+ 	{

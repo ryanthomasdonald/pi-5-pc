@@ -5,9 +5,12 @@
  *   menu GAME      the menu is up, with this game chosen     (hub-menu)
  *   doom, quake, half-life   being played                    (hub-launch)
  *   off            shutting down                             (hub-launch)
- * The panel sleeps until that changes, the button is pressed, or a second is over; only
- * lights that change colour wake it more often, and they don't while a game runs. It runs at
- * idle priority: when every core is busy with the game, it waits.
+ * How a game goes is in HUB_RUN/status, which the game itself writes (hub_status.h): ten
+ * times a second the panel looks whether something changed there.
+ *
+ * Otherwise it sleeps until HUB_RUN/now changes, the button is pressed, or a second is over; only
+ * lights that change colour wake it more often: in the menu, and for a moment when the player was
+ * hurt. It runs at idle priority: when every core is busy with the game, it waits.
  *
  * The power button: a short press is the next page (or just light, if the screen is dark).
  * Held for 2 s, it ends the game the way the game itself would (SIGTERM), and hub-launch
@@ -17,6 +20,7 @@
 #include "panel.h"
 #include "button.h"
 #include "games.h"
+#include "hub_status.h"
 #include "lights.h"
 #include "machine.h"
 #include "pages.h"
@@ -24,6 +28,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -36,6 +41,7 @@
 
 #define MENU_S 20       /* the menu's page stays this long after the last choice */
 #define DIM_S 60        /* then the screen is dimmed: these screens burn in */
+#define OUCH_S 0.8      /* the marine's face, when he was hurt */
 #define GIVE_UP_S 10    /* a game that doesn't end: shut down anyway */
 
 typedef enum { AT_START, AT_MENU, AT_GAME, AT_END } mode;
@@ -50,7 +56,7 @@ static struct {
     int has_screen, button_fd, watch_fd;
     button btn;
     lights lit;
-    face marine;
+    faces marine;
     /* what goes on */
     mode at;
     char game[16];              /* chosen, or being played */
@@ -59,6 +65,12 @@ static struct {
     int turned;                 /* pages turned by hand; -1: none */
     double leaving;             /* asked to shut down at this time */
     int dim, dark;
+    /* how the game goes */
+    int status_fd;              /* -1: it doesn't tell */
+    hub_status was;             /* the last time */
+    uint32_t frames;            /* at `counted`, for the frame rate */
+    double counted;
+    double hurt;                /* at this time */
     hub_state state;
 } P;
 
@@ -126,6 +138,54 @@ static void look(double t)
     }
     P.turned = -1;
     P.touched = t;
+}
+
+/* ---- how the game goes ---- */
+
+static int follow(double t)
+{
+    hub_status n;
+    hub_state *s = &P.state;
+    int known = s->health >= 0, changed;
+
+    if (P.at == AT_GAME && P.status_fd < 0)
+        P.status_fd = open(HUB_RUN "/status", O_RDONLY | O_CLOEXEC);
+    /* (read, not mapped: hub-launch empties the file before each game) */
+    if (P.at != AT_GAME || P.status_fd < 0 ||
+        pread(P.status_fd, &n, sizeof(n), 0) != (ssize_t)sizeof(n) || n.magic != HUB_STATUS_MAGIC ||
+        !n.playing) {
+        s->health = s->fps = -1;
+        s->map[0] = 0;
+        P.was.playing = 0;
+        P.counted = 0;
+        return known;
+    }
+    n.map[sizeof(n.map) - 1] = 0;
+    changed = !P.was.playing || n.health != P.was.health || n.armour != P.was.armour ||
+              n.ammo != P.was.ammo || n.cd_track != P.was.cd_track || strcmp(n.map, P.was.map);
+    /* Hurt: less health than before, or less armour. (Not by one: in Quake, more than 100
+     * goes down by itself. And not at the start of a map.) */
+    if (P.was.playing && !strcmp(n.map, P.was.map) && P.was.health > 0 &&
+        (n.health < P.was.health - 1 || n.armour < P.was.armour - 1)) {
+        P.hurt = t;
+        /* (brighter than they are otherwise: DOOM's lights are red already) */
+        lights_flash(&P.lit, (colour){ 2.5f, 0.4f, 0.3f });
+    }
+    s->health = n.health < 0 ? 0 : n.health > 999 ? 999 : n.health;
+    s->armour = n.armour < 0 ? 0 : n.armour > 999 ? 999 : n.armour;
+    s->ammo = n.ammo > 999 ? 999 : n.ammo;
+    s->cd_track = n.cd_track;
+    snprintf(s->map, sizeof(s->map), "%s", n.map);
+    if (!P.counted) {
+        P.counted = t;
+        P.frames = n.frames;
+    } else if (t - P.counted >= 1) {
+        s->fps = (int)((n.frames - P.frames) / (t - P.counted) + 0.5);
+        P.counted = t;
+        P.frames = n.frames;
+    }
+    P.was = n;
+    return changed;
 }
 
 /* ---- shutting down ---- */
@@ -212,7 +272,13 @@ static void draw(double t)
     fr_clear(&f);
     if (!P.dark) {
         const page *p = page_named(page_now(t));
-        machine_read(s);
+        static double read_at;
+        if (t - read_at >= 1 || !read_at) {
+            machine_read(s);
+            read_at = t;
+        }
+        s->marine = face_pick(&P.marine, s->health < 0 ? 100 : s->health,
+                              P.hurt != 0);
         s->seconds = (int)(t - P.since);
         s->selected[0] = 0;
         for (int i = 0; i < 4; i++)
@@ -236,7 +302,7 @@ static void draw(double t)
 static void set_brightness(void)
 {
     if (P.has_screen)
-        ssd_contrast(&P.screen, (P.dim ? P.bright / 5 : P.bright) * 255 / 100);
+        ssd_contrast(&P.screen, P.bright * 255 / 100 / (!P.dim ? 1 : P.at == AT_GAME ? 2 : 5));
 }
 
 /* (tried again now and then: a cable that was pushed in later) */
@@ -269,6 +335,8 @@ static void light(double t)
         for (int i = 0; i < 3; i++)
             if (!strcmp(P.game, theme[i].id))
                 c = theme[i].c;
+    if (P.at == AT_GAME && P.state.health == 0)
+        c = (colour){ 0.25f, 0, 0 };    /* dead */
     /* they breathe in the menu, and hold still in a game */
     lights_set(&P.lit, c, P.at == AT_MENU ? 0.6f : 0, t);
 }
@@ -288,8 +356,8 @@ static void open_parts(void)
     P.turned = -1;
     P.at = AT_START;
     P.state = (hub_state){ .health = -1, .armour = -1, .ammo = -1, .fps = -1, .cd_track = -1 };
-    face_load(&P.marine, text("HUB_WAD", "/usr/share/hub/doom/doom1.wad"), 100);
-    P.state.marine = &P.marine;
+    P.status_fd = -1;
+    faces_load(&P.marine, text("HUB_WAD", "/usr/share/hub/doom/doom1.wad"));
     count_games();
     lights_open(&P.lit, text("HUB_LEDS", "/dev/leds0"), number("HUB_LIGHTS", 40));
     P.button_fd = button_open();
@@ -341,7 +409,15 @@ int panel_run(void)
             looked = t;
             look(t);
         }
-        changed |= was != P.at || strcmp(game, P.game);
+        if (was != P.at || strcmp(game, P.game)) {
+            changed = 1;
+            set_brightness();
+        }
+        double hurt = P.hurt;
+        changed |= follow(t);
+        if (P.hurt && t - P.hurt >= OUCH_S)
+            P.hurt = 0;
+        changed |= hurt != P.hurt;      /* the marine's face, and back */
 
         if (P.leaving && t - P.leaving > GIVE_UP_S) {
             fprintf(stderr, "panel: something doesn't end: shutting down anyway\n");
@@ -367,7 +443,8 @@ int panel_run(void)
             if (P.button_fd < 0)
                 P.button_fd = button_open();
         }
-        if (changed || t - drawn >= 1) {
+        /* (five times a second is enough for a counter to look alive) */
+        if ((changed && (P.at != AT_GAME || t - drawn >= 0.18)) || t - drawn >= 1) {
             drawn = t;
             draw(t);
             changed = 0;
@@ -377,7 +454,8 @@ int panel_run(void)
         before = t;
 
         struct pollfd wait[2] = { { P.button_fd, POLLIN, 0 }, { P.watch_fd, POLLIN, 0 } };
-        poll(wait, 2, moving ? 33 : P.btn.since ? 50 : 1000);
+        int tells = P.at == AT_GAME && P.was.magic == HUB_STATUS_MAGIC;
+        poll(wait, 2, moving ? 33 : P.btn.since ? 50 : tells || changed ? 100 : 1000);
     }
     /* the end: all dark, or they would stay as they are for as long as there is power */
     if (P.has_screen)

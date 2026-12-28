@@ -25,6 +25,12 @@ void lights_set(lights *l, colour c, float breathe, double t)
     }
 }
 
+void lights_flash(lights *l, colour c)
+{
+    for (int i = 0; i < LIGHTS; i++)
+        l->now[i] = c;
+}
+
 static float towards(float a, float b, float d, int *moving)
 {
     if (a == b)
@@ -33,7 +39,7 @@ static float towards(float a, float b, float d, int *moving)
     return a < b ? (a + d > b ? b : a + d) : (a - d < b ? b : a - d);
 }
 
-static uint8_t byte(float v) { return (uint8_t)(v * 255 + 0.5f); }
+static uint8_t byte(float v) { return v >= 1 ? 255 : (uint8_t)(v * 255 + 0.5f); }
 
 int lights_step(lights *l, float dt)
 {

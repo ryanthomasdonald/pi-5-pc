@@ -1,11 +1,45 @@
 include $(sort $(wildcard $(BR2_EXTERNAL_PI_HUB_PATH)/package/*/*.mk))
 
-# The hub's changes to DOOM's own programs (patches/doom), after Buildroot has copied the
-# sources. (It leaves files that are newer than the original: on a rebuild those are the
-# patched ones, so the original comes first.)
+################################################################################
+#
+# The hub's changes to the games (patches/), after Buildroot has copied their
+# sources: DOOM's menu gets a way out, and all three tell the front of the case
+# how the game goes (common/hub_status.h).
+#
+# (Buildroot leaves files that are newer than the original: on a rebuild those are the
+# patched ones, so the originals come first.)
+#
+################################################################################
+
+# $(call hub-patch,PACKAGE,STRIP,PATCH,FILES IT CHANGES)
+define hub-patch
+	$(foreach f,$(4),cp $($(1)_SITE)/$(f) $(@D)/$(f)$(sep))
+	patch -d $(@D) -p$(2) -s -N --no-backup-if-mismatch \
+		-i $(BR2_EXTERNAL_PI_HUB_PATH)/patches/$(3)
+endef
+HUB_STATUS_H = $(BR2_EXTERNAL_PI_HUB_PATH)/common/hub_status.h
+
 define HUB_PATCH_DOOM_LOADER
-	rsync -a $(RDOOM_LOADER_SITE)/loader/ $(@D)/loader/
-	patch -d $(@D) -p2 -s -N --no-backup-if-mismatch -i \
-		$(BR2_EXTERNAL_PI_HUB_PATH)/patches/doom/0001-menu-quit-to-the-hub.patch
+	$(call hub-patch,RDOOM_LOADER,2,doom/0001-menu-quit-to-the-hub.patch,loader/loader.c)
 endef
 RDOOM_LOADER_POST_RSYNC_HOOKS += HUB_PATCH_DOOM_LOADER
+
+define HUB_PATCH_DOOM
+	$(call hub-patch,RDOOM_DOOM,3,doom/0003-tell-the-hub.patch,i_video_rdoom.c)
+	cp $(HUB_STATUS_H) $(@D)/
+endef
+RDOOM_DOOM_POST_RSYNC_HOOKS += HUB_PATCH_DOOM
+
+define HUB_PATCH_QUAKE
+	$(call hub-patch,RQUAKE_QUAKE,2,quake/0001-tell-the-hub.patch,cd_rquake.c vid_rquake.c)
+	cp $(HUB_STATUS_H) $(@D)/
+endef
+RQUAKE_QUAKE_POST_RSYNC_HOOKS += HUB_PATCH_QUAKE
+
+define HUB_PATCH_HALF_LIFE
+	rm -f $(@D)/engine/platform/rpi/hub_rpi.c
+	$(call hub-patch,RHL_ENGINE,2,half-life/0001-tell-the-hub.patch,\
+		engine/client/parse/cl_parse.c engine/platform/rpi/rpi.h engine/platform/rpi/vid_rpi.c)
+	cp $(HUB_STATUS_H) $(@D)/engine/platform/rpi/
+endef
+RHL_ENGINE_POST_RSYNC_HOOKS += HUB_PATCH_HALF_LIFE

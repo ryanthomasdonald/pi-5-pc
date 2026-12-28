@@ -84,12 +84,15 @@ static int decode(face *f, const uint8_t *d, uint32_t size, const uint8_t *pal)
     return 0;
 }
 
-int face_load(face *f, const char *wad, int health)
+/* five faces, from well to nearly dead, as DOOM picks them */
+static int level(int health) { return health >= 80 ? 0 : (100 - health) * FACE_LEVELS / 101; }
+
+int face_load(face *f, const char *wad, int health, int hurt)
 {
     char name[9] = "STFDEAD0";
     memset(f, 0, sizeof(*f));
-    if (health > 0) /* five faces, from well to nearly dead, as DOOM picks them */
-        snprintf(name, sizeof(name), "STFST%d1", health >= 80 ? 0 : (100 - health) * 5 / 101);
+    if (health > 0)
+        snprintf(name, sizeof(name), hurt ? "STFOUCH%d" : "STFST%d1", level(health));
     FILE *o = fopen(wad, "rb");
     if (!o)
         return -1;
@@ -100,4 +103,19 @@ int face_load(face *f, const char *wad, int health)
     free(pic);
     fclose(o);
     return r;
+}
+
+void faces_load(faces *f, const char *wad)
+{
+    static const int health[FACE_LEVELS] = { 100, 70, 50, 30, 10 };
+    face_load(&f->dead, wad, 0, 0);
+    for (int i = 0; i < FACE_LEVELS; i++) {
+        face_load(&f->well[level(health[i])], wad, health[i], 0);
+        face_load(&f->hurt[level(health[i])], wad, health[i], 1);
+    }
+}
+
+const face *face_pick(const faces *f, int health, int hurt)
+{
+    return health <= 0 ? &f->dead : hurt ? &f->hurt[level(health)] : &f->well[level(health)];
 }

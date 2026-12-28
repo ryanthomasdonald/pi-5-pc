@@ -92,7 +92,10 @@ static void doom(frame *f, const hub_state *s)
     }
     fr_text(f, x, 0, 1, s->map, 1);
     number(t, s->health, "%");
-    fr_text(f, x, 12, 4, t, 1);
+    if (fr_text_width(4, t) <= FW - x)
+        fr_text(f, x, 12, 4, t, 1);
+    else
+        fr_text(f, x, 14, 3, t, 1);
     fr_text(f, x, 38, 1, "ARMOR", 1);
     number(t, s->armour, "%");
     fr_text_right(f, FW, 38, 1, t);

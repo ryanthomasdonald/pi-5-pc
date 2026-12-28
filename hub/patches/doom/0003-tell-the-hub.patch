@@ -1,0 +1,50 @@
+--- a/DOOM/linuxdoom-1.10/i_video_rdoom.c
++++ b/DOOM/linuxdoom-1.10/i_video_rdoom.c
+@@ -28,6 +28,7 @@
+ #include "input.h"	// src/platform
+ #include "video.h"
+ #include "stats.h"	// src/platform
++#include "hub_status.h"	// the game hub's (pi-5-pc)
+ 
+ static boolean	graphics_up;
+ static int	mouse_buttons;		// DOOM bitmask: 1 left, 2 right, 4 middle
+@@ -367,6 +368,31 @@
+ {
+ }
+ 
++// RDOOM: how it goes, for the front of the game hub's case
++static void I_TellHub (void)
++{
++    hub_status*	hub = hub_status_open ();
++    player_t*	p = &players[consoleplayer];
++    ammotype_t	ammo;
++    char	map[16];
++
++    if (!hub)
++	return;
++    hub->frames++;
++    hub->playing = gamestate == GS_LEVEL && usergame && !demoplayback;
++    if (!hub->playing)
++	return;
++    ammo = weaponinfo[p->readyweapon].ammo;
++    hub->health = p->health > 0 ? p->health : 0;
++    hub->armour = p->armorpoints;
++    hub->ammo = ammo < NUMAMMO ? p->ammo[ammo] : -1;
++    if (gamemode == commercial)
++	snprintf (map, sizeof(map), "MAP%02d", gamemap);
++    else
++	snprintf (map, sizeof(map), "E%dM%d", gameepisode, gamemap);
++    hub_status_map (hub, map);
++}
++
+ void I_FinishUpdate (void)
+ {
+     // RDOOM: the verbose stats panel goes over the image's top-right
+@@ -379,6 +405,7 @@
+     }
+     rv_present (screens[0]);
+     rst_frame ();
++    I_TellHub ();
+ }
+ 
+ void I_ReadScreen (byte* scr)

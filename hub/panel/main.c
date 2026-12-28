@@ -10,6 +10,7 @@
  * face. HUB_OLED_BUS (/dev/i2c-1) and HUB_SCREEN_FLIP=1 (upside down) are for the demo too.
  */
 #include "button.h"
+#include "hub_status.h"
 #include "lights.h"
 #include "machine.h"
 #include "pages.h"
@@ -67,7 +68,7 @@ static int preview(const char *dir, const char *wad)
 {
     face m;
     int bad = 0;
-    if (face_load(&m, wad, 64) && wad[0])
+    if (face_load(&m, wad, 64, 0) && wad[0])
         fprintf(stderr, "hub-panel: no face in %s\n", wad);
     for (int i = 0; i < NPAGES; i++) {
         hub_state s = example_for(PAGES[i].name, &m, EXAMPLE);
@@ -96,7 +97,7 @@ static int demo(const char *wad)
                 bus, strerror(errno));
         return 1;
     }
-    face_load(&m, wad, 64);
+    face_load(&m, wad, 64, 0);
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     for (int n = 0; !stop; n++) {
@@ -192,10 +193,52 @@ static int test_lights(void)
     for (int i = 0; i < LIGHTS; i++)    /* red, green, blue, unused: at half strength */
         bad |= got[i * 4] != 128 || got[i * 4 + 1] != 64 || got[i * 4 + 2] || got[i * 4 + 3];
     bad |= lights_step(&l, 0.033f);     /* there: nothing more to do */
+    lights_flash(&l, (colour){ 3, 1, 0 });      /* full, not once around and dark again */
+    lights_step(&l, 0);
+    bad |= pread(fd, got, 3, 0) != 3 || got[0] != 255 || got[1] != 128 || got[2];
     close(fd);
     close(l.fd);
     unlink(path);
     printf("%-10s %s\n", "lights", bad ? "WRONG" : "ok");
+    return bad;
+}
+
+/* The marine's faces, and what a game tells. */
+static int test_game(void)
+{
+    static const struct { int health, hurt, want; } picks[] = {     /* well 0-4, hurt 5-9, dead 10 */
+        { 200, 0, 0 }, { 100, 0, 0 }, { 80, 0, 0 }, { 79, 0, 1 }, { 60, 0, 1 }, { 59, 0, 2 },
+        { 40, 0, 2 }, { 39, 0, 3 }, { 19, 0, 4 }, { 1, 0, 4 }, { 0, 0, 10 }, { 64, 1, 6 }, { 1, 1, 9 },
+        { 0, 1, 10 } };
+    static faces f;
+    char path[] = "/tmp/hub-status-XXXXXX";
+    int fd = mkstemp(path), bad = fd < 0 || ftruncate(fd, 64);
+    for (size_t i = 0; i < sizeof(picks) / sizeof(picks[0]); i++) {
+        const face *want = picks[i].want == 10 ? &f.dead : picks[i].want >= 5
+                         ? &f.hurt[picks[i].want - 5] : &f.well[picks[i].want];
+        if (face_pick(&f, picks[i].health, picks[i].hurt) != want)
+            bad = printf("face for %d%s: WRONG\n", picks[i].health, picks[i].hurt ? ", hurt" : "");
+    }
+    /* a game writes, another program reads the file */
+    hub_status got = { 0 };
+    setenv("HUB_STATUS", path, 1);
+    hub_status *hub = hub_status_open();
+    bad |= !hub;
+    if (hub) {
+        hub->health = 87;
+        hub_status_map(hub, "e1m1.bsp");
+        bad |= pread(fd, &got, sizeof(got), 0) != sizeof(got) || got.magic != HUB_STATUS_MAGIC ||
+               got.health != 87 || strcmp(got.map, "e1m1");
+        hub_status_map(hub, "e1m10");
+        bad |= strcmp(hub->map, "e1m10") != 0;
+        hub_status_map(hub, "a_name_longer_than_there_is_room_for");
+        bad |= strcmp(hub->map, "a_name_longer_t") != 0;
+        hub_status_map(hub, "e1");
+        bad |= strcmp(hub->map, "e1") != 0;
+    }
+    close(fd);
+    unlink(path);
+    printf("%-10s %s\n", "game", bad ? "WRONG" : "ok");
     return bad;
 }
 
@@ -226,6 +269,7 @@ static int test(void)
     }
     bad |= test_button();
     bad |= test_lights();
+    bad |= test_game();
     printf("%s\n", bad || k.bad ? "FAILED" : "passed");
     return bad || k.bad;
 }

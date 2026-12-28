@@ -9,7 +9,8 @@
 #                      /data by itself
 # (mount --bind: the same files under a second name, nothing in between.)
 #
-# What goes on is in /run/hub/now, for the front of the case (hub-panel). And the case's
+# What goes on is in /run/hub/now, for the front of the case (hub-panel), and how the game goes
+# in /run/hub/status: the game writes that itself (hub_status.h). And the case's
 # power button, held down, makes /run/hub/off and ends the game: then this shuts down.
 #
 # What happened is in /tmp/hub.log, /tmp/hub-menu.log and the games' own logs.
@@ -19,6 +20,7 @@ CHOICE=/tmp/hub-choice
 LOG=/tmp/hub.log
 NOW=/run/hub/now
 OFF=/run/hub/off
+export HUB_STATUS=/run/hub/status
 
 export RDOOM_HUB=1		# (DOOM's menu gets a Quit)
 # The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (A game's own
@@ -66,6 +68,7 @@ play() {	# play GAME
 	half-life)	run=/usr/bin/rhl-launch ;;
 	esac
 	log "$1: starting"
+	head -c 64 /dev/zero > "$HUB_STATUS"
 	echo "$1" > "$NOW"
 	if ! mount --bind "$from" /boot 2>> "$LOG"; then
 		log "$1: can't mount $from"
