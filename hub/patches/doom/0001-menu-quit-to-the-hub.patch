@@ -1,0 +1,95 @@
+diff --git a/src/loader/loader.c b/src/loader/loader.c
+index 222d9b3..f8f6e61 100644
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -26,8 +26,10 @@
+  *   RDOOM_LOADER_SCRIPT    testing: keys to press instead of the keyboard,
+  *                          e.g. "down,enter,wait,back"; "quit" ends the
+  *                          menu (else it stays a while for what follows)
++ *   RDOOM_HUB              1: started from the game hub (pi-5-pc): the main
++ *                          menu has a way back to it
+  * Exit status: 0 = a WAD was chosen, 1 = error (the launcher falls back to
+- * starting DOOM directly).
++ * starting DOOM directly), 3 = back to the hub.
+  */
+ #define _GNU_SOURCE
+ #include "art.h"
+@@ -65,7 +67,8 @@
+ typedef enum { MENU_MAIN, MENU_WADS, MENU_MULTI, MENU_OPTIONS,
+                MENU_VIDEO, MENU_AUDIO, MENU_CONTROLS, MENU_COUNT } menu_id;
+ 
+-static const char *MAIN_ITEMS[] = { "WADs", "Multiplayer", "Options" };
++static const char *MAIN_ITEMS[] = { "WADs", "Multiplayer", "Options", "Quit" };
++#define MAIN_QUIT 3             /* (only in the hub: L.hub) */
+ static const char *OPTION_ITEMS[] = { "Video", "Audio", "Controls" };
+ 
+ static struct {
+@@ -101,6 +104,8 @@ static struct {
+     int tfrom;                  /* tnames[tfrom..] for this run of DOOM */
+     tables_job job;
+     int launch;                 /* the build is done: start the game */
++    int hub;                    /* started from the hub: Quit goes back there */
++    int leave;                  /* ...which was chosen */
+     char tgame[256];            /* its name (the tables' folder) */
+ } L;
+ 
+@@ -764,7 +769,7 @@ static void draw(double t)
+     }
+     switch (L.menu) {
+     case MENU_MAIN:
+-        big_items(MAIN_ITEMS, 3, 92, L.cur[MENU_MAIN], t);
++        big_items(MAIN_ITEMS, 3 + L.hub, 92, L.cur[MENU_MAIN], t);
+         hint("ENTER: SELECT");
+         break;
+     case MENU_OPTIONS:
+@@ -800,7 +805,7 @@ static int count(menu_id m)
+ {
+     int n;
+     switch (m) {
+-    case MENU_MAIN:     return 3;
++    case MENU_MAIN:     return 3 + L.hub;
+     case MENU_MULTI:    return 0;
+     case MENU_OPTIONS:  return 3;
+     case MENU_WADS:     return L.nmods;
+@@ -1136,10 +1141,16 @@ static int handle(key k)
+         } else if (L.menu != MENU_MAIN) {
+             L.menu = MENU_MAIN;
+             play(SND_BACK);
++        } else if (L.hub) {
++            L.leave = 1;
++            play(SND_BACK);
+         }
+         break;
+     case K_ENTER:
+-        if (L.menu == MENU_MAIN) {
++        if (L.menu == MENU_MAIN && *c == MAIN_QUIT) {
++            L.leave = 1;
++            play(SND_BACK);
++        } else if (L.menu == MENU_MAIN) {
+             L.menu = *c == 0 ? MENU_WADS : *c == 1 ? MENU_MULTI : MENU_OPTIONS;
+             play(SND_SELECT);
+             if (L.menu == MENU_MULTI)
+@@ -1188,6 +1199,7 @@ int main(void)
+ {
+     signal(SIGTERM, on_signal);
+     signal(SIGINT, on_signal);
++    L.hub = getenv("RDOOM_HUB") && atoi(getenv("RDOOM_HUB")) != 0;
+     scan_wads();
+     if (load_art() != 0) {
+         /* exit status 2 (no IWAD at all): the launcher tells the user to
+@@ -1324,6 +1336,8 @@ int main(void)
+             chosen = 1;
+             fade_out = t;
+         }
++        if (L.leave && !fade_out)
++            fade_out = t;
+         draw(t);
+         float b = t < FADE_S ? (float)(t / FADE_S) : 1.0f;
+         if (fade_out) {
+@@ -1352,5 +1366,5 @@ int main(void)
+     rv_shutdown();
+     art_free(&L.art);
+     wad_close(&L.artwad);
+-    return chosen ? 0 : 1;
++    return L.leave ? 3 : chosen ? 0 : 1;
+ }

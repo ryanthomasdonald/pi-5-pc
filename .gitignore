@@ -28,3 +28,6 @@ Temporary Items
 
 # The hub (docs/HUB.md)
 hub/oled/build/
+hub/menu/build-*/
+/.buildroot/
+/output-hub*/

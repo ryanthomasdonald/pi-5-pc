@@ -1,0 +1,43 @@
+diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch b/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch
+index fd55ba5..1e90d1d 100755
+--- a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch
++++ b/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch
+@@ -209,6 +209,7 @@ if [ "$MODE" = loader ]; then
+ 		RDOOM_LOADER_LAST=$(cat "$LAST" 2>/dev/null) \
+ 			/usr/bin/rdoom-loader > /tmp/rdoom-loader.log 2>&1
+ 		lst=$?
++		[ $lst -eq 3 ] && exit 0	# (Quit: back to the hub)
+ 		wad=; kind=; base=; key=; deh=; lan=; rate=
+ 		set --		# the add-on's other WADs, then its patch
+ 		if [ $lst -eq 0 ] && [ -r "$CHOICE" ]; then
+diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
+index 75c40b6..9e0e8ca 100755
+--- a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
++++ b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
+@@ -27,6 +27,8 @@ DISK=${RDOOM_DATA_DISK:-/dev/mmcblk0}
+ PART=${DISK}p3
+ MNT=${RDOOM_DATA_MNT:-/data}
+ LOG=${RDOOM_DATA_LOG:-/tmp/rdoom-data.log}
++# (the game hub's drive has a name, folders and README of its own)
++LABEL=${RDOOM_DATA_LABEL:-RDOOMDATA}
+ exec >>"$LOG" 2>&1
+ PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
+ 
+@@ -70,7 +72,7 @@ echo "filesystem: ${type:-none}"
+ case "$r" in added*) added=1 ;; esac
+ if { [ -n "$added" ] && [ "$type" != vfat ] && [ "$type" != exfat ]; } || [ -z "$type" ]; then
+ 	echo "formatting $PART"
+-	mkfs.fat -F 32 -n RDOOMDATA "$PART" || { echo "mkfs.fat failed"; exit 0; }
++	mkfs.fat -F 32 -n "$LABEL" "$PART" || { echo "mkfs.fat failed"; exit 0; }
+ 	NEW=1
+ fi
+ mkdir -p "$MNT" 2>/dev/null
+@@ -102,7 +104,7 @@ mount -t vfat -o ro,noatime,flush,umask=022 "$PART" "$MNT" || { echo "mount fail
+ if [ -n "$NEW" ] || [ ! -d "$MNT/WADs" ] || [ ! -d "$MNT/SoundFonts" ]; then
+ 	mount -o remount,rw "$MNT" && {
+ 		mkdir -p "$MNT/WADs" "$MNT/SoundFonts"
+-		[ -e "$MNT/README.txt" ] || cat > "$MNT/README.txt" <<'EOF'
++		[ -e "$MNT/README.txt" ] || [ "$LABEL" != RDOOMDATA ] || cat > "$MNT/README.txt" <<'EOF'
+ Raspberry DOOM: your games
+ 
+ Put your WADs (DOOM.WAD, DOOM2.WAD, add-ons and their folders) in the

@@ -1,0 +1,28 @@
+#!/bin/sh
+# S10mdev - loads the drivers of what is there, and of what turns up later.
+#
+# Buildroot's own script loads nothing at all if a device goes away while it looks, as
+# a Logitech mouse does 2 s after power-on: there was no display driver then.
+# (Learnt on Raspberry Half-Life, whose rhl-coldplug does it better.)
+
+DAEMON=mdev
+PIDFILE=/var/run/$DAEMON.pid
+
+case "$1" in
+start)
+	printf 'Starting %s: ' "$DAEMON"
+	start-stop-daemon -S -b -m -p $PIDFILE -x /sbin/mdev -- -df && echo OK || echo FAIL
+	/usr/bin/rhl-coldplug
+	;;
+stop)
+	printf 'Stopping %s: ' "$DAEMON"
+	start-stop-daemon -K -p $PIDFILE && echo OK || echo FAIL
+	;;
+restart)
+	"$0" stop
+	"$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+esac

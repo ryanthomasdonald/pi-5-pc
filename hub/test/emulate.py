@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Boots the hub's SD card image in an emulator (QEMU), presses keys and takes pictures.
+
+    hub/test/kernel.sh                        once: a kernel that knows the emulator
+    hub/test/emulate.py OUTPUT "STEPS"        OUTPUT: a folder for pictures and logs
+
+STEPS, separated by ";":
+    wait S            seconds
+    until TEXT        until the serial console says this (120 s at most)
+    key K [N]         press a key (QEMU's names: up, down, ret, esc, y...), N times
+    sh COMMAND        run it on the serial console, as root (development image)
+    shot NAME         a picture of the screen: OUTPUT/NAME.ppm
+    off               pull the power
+    boot              and put it back
+
+It is a Raspberry Pi 5's processor in a made-up computer: the system, the menu and the games
+are the real ones, drawing through a real display driver, but it is much slower than a Pi,
+and nothing here says anything about speed, the HDMI output or the case's hardware.
+Options: --image, --kernel, --size 1920x1080 (the screen), --card FILE (used again, and kept).
+"""
+import argparse, os, pathlib, re, shutil, socket, subprocess, sys, time
+
+root = pathlib.Path(__file__).resolve().parents[2]
+out_default = pathlib.Path(os.environ.get("HUB_OUTPUT", root / "output-hub"))
+a = argparse.ArgumentParser()
+a.add_argument("output", type=pathlib.Path)
+a.add_argument("steps")
+a.add_argument("--image", type=pathlib.Path, default=out_default / "images/sdcard.img")
+a.add_argument("--kernel", type=pathlib.Path, default=out_default / "test-kernel/Image")
+a.add_argument("--size", default="1920x1080")
+a.add_argument("--card", type=pathlib.Path)
+a = a.parse_args()
+a.output.mkdir(parents=True, exist_ok=True)
+
+card = a.card or a.output / "card.img"
+if not (a.card and card.exists()):
+    shutil.copyfile(a.image, card)
+    os.truncate(card, 4 << 30)          # a 4 GB card
+width, height = a.size.split("x")
+serial_log = open(a.output / "serial.txt", "wb")
+
+
+class Machine:
+    def __init__(self):
+        self.said = b""
+        self.seen = 0
+        sockets = [a.output / "monitor", a.output / "serial"]
+        for s in sockets:
+            s.unlink(missing_ok=True)
+        self.qemu = subprocess.Popen([
+            "qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a76", "-smp", "4", "-m", "2G",
+            "-kernel", a.kernel, "-append",
+            "root=/dev/mmcblk0p2 rootwait ro console=ttyAMA0,115200 vt.global_cursor_default=0 "
+            "consoleblank=0 loglevel=4 usbhid.mousepoll=1 usbhid.kbpoll=1",
+            "-drive", f"if=none,id=card,format=raw,file={card}",
+            "-device", "sdhci-pci", "-device", "sd-card,drive=card",
+            "-device", f"virtio-gpu-pci,xres={width},yres={height}", "-display", "none",
+            "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-mouse",
+            "-audiodev", f"wav,id=snd,path={a.output}/sound.wav", "-device", "usb-audio,audiodev=snd",
+            "-nic", "none", "-no-reboot",
+            "-monitor", f"unix:{sockets[0]},server,nowait", "-serial", f"unix:{sockets[1]},server,nowait",
+        ])
+        self.monitor, self.serial = map(self.connect, sockets)
+        self.serial.setblocking(False)
+
+    def connect(self, path):
+        for _ in range(100):
+            try:
+                s = socket.socket(socket.AF_UNIX)
+                s.connect(str(path))
+                return s
+            except OSError:
+                time.sleep(0.1)
+        sys.exit("QEMU did not start")
+
+    def tell(self, command):            # the monitor
+        self.monitor.sendall(command.encode() + b"\n")
+        time.sleep(0.05)
+
+    def listen(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                data = self.serial.recv(65536)
+                self.said += data
+                serial_log.write(data)
+                serial_log.flush()
+            except BlockingIOError:
+                time.sleep(0.05)
+
+    def until(self, text, seconds=120):
+        end = time.time() + seconds
+        while time.time() < end and self.qemu.poll() is None:
+            self.listen(0.2)
+            at = self.said.find(text.encode(), self.seen)
+            if at >= 0:
+                self.seen = at + len(text)
+                return True
+        return False
+
+    def run(self, command):             # a root shell on the serial console
+        if b"# " not in self.said[-200:]:
+            self.serial.sendall(b"\n")
+            self.until("login: ", 30)
+            self.serial.sendall(b"root\n")
+            self.until("assword: ", 20)
+            self.serial.sendall(b"hub\n")
+            self.until("# ", 20)
+        self.serial.sendall(command.encode() + b"; echo END-$?-\n")
+        self.until("; echo END-", 10)
+        self.until("END-", 60)
+        self.until("# ", 10)
+
+
+m, failed = Machine(), 0
+for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|sh|shot|off|boot)\b|\s*$)", a.steps))):
+    what, _, rest = step.partition(" ")
+    if what == "wait":
+        m.listen(float(rest))
+    elif what == "until":
+        if not m.until(rest):
+            print(f"never said: {rest}")
+            failed = 1
+            break
+    elif what == "key":
+        name, _, times = rest.partition(" ")
+        for _ in range(int(times or 1)):
+            m.tell(f"sendkey {name} 80")
+            m.listen(0.4)
+    elif what == "sh":
+        m.run(rest)
+    elif what == "shot":
+        m.tell(f"screendump {a.output}/{rest}.ppm")
+        m.listen(0.5)
+    elif what == "off":
+        m.qemu.kill()
+        m.qemu.wait()
+    elif what == "boot":
+        m = Machine()
+    else:
+        sys.exit(f"what is \"{step}\"?")
+m.listen(0.5)
+print("the machine is", "on" if m.qemu.poll() is None else "off")
+m.qemu.kill()
+sys.exit(failed)

@@ -87,34 +87,74 @@ with it stopped, and against the game's own image (`timedemo` with vsync off; Ha
 ### What goes where
 
 ```
+hub/build.sh                       builds the image
 hub/external.*, configs/, board/   the Buildroot tree: kernel, boot files, image
 hub/menu/                          the menu on the TV
-hub/oled/                          the front screen (started)
+hub/oled/                          the front screen (not in the image yet)
+hub/patches/                       the hub's changes to the games
+hub/test/                          boots the image in an emulator
 games/doom, quake, half-life       the games' repositories, as submodules
 ```
 
 Submodules pin each game to a commit, so a hub image can always be built again. The games
 keep working as images of their own.
 
-### What the games need changed
+### How the games fit in unchanged
 
-| | |
-|---|---|
-| All three | The launchers are not part of the packages, and Quake's and Half-Life's have `/boot` written into them. They need a setting for where the game's folder is. |
-| All three | The launchers look for `/etc/<game>-version`, which each image writes for itself: the hub has to write them. |
-| Quake | Has only run on a Pi 4. Needs `RQUAKE_AUDIO_CARD=auto`: its default is the jack. |
-| DOOM, Quake | Half-Life's setting for the mouse (`usbhid.mousepoll=1`) and its safer loading of drivers at start-up (`rhl-coldplug`) should be the hub's, for all. |
-| Half-Life | The start-up script that uses `rhl-coldplug`, `etc/init.d/S10mdev`, isn't in its repository: `*.d` in `.gitignore` matches the folder `init.d`. An image built from a fresh copy has Buildroot's script, the one that can load no drivers, and only the launcher's second try after 3 s. |
-| Unmerged work | The mouse fixes (`v2.0.1-mouse`, `claude/mouse-fix`) and Half-Life's latest (`claude/beautiful-dirac-sk4hvj`) are not in `main` yet. |
+* **Their own launchers start them.** Those have `/boot` written into them, where each game's
+  card has its files. While a game runs, `hub-launch` gives the data drive that name as well
+  (`mount --bind`: the same files, nothing in between). The games still make it writable
+  only while they save.
+* **`post-build.sh` adds what each game's image adds** around its packages: launchers, versions,
+  DOOM's shareware episode and soundfont.
+* **DOOM's menu had no way out**, so it gets one: `hub/patches/doom`, a "Quit" that only shows
+  in the hub. It would do no harm in DOOM's own repository, and is better off there.
+* **For all three**: Half-Life's setting for the mouse (`usbhid.mousepoll=1`), and its safer loading
+  of drivers at start-up. (Half-Life's own image doesn't have the second: its
+  `etc/init.d/S10mdev` never got into the repository, because `*.d` in `.gitignore` matches the
+  folder `init.d`.)
+* **When a game ends, nothing of it stays**: `hub-launch` ends what it left running and frees the
+  sounds Half-Life keeps in memory.
+* Each game is pinned to its `main`. Not in there yet: the mouse fixes (`v2.0.1-mouse`,
+  `claude/mouse-fix`) and Half-Life's latest (`claude/beautiful-dirac-sk4hvj`). To move one on:
+  `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`, build, commit.
 
 `src/platform` has drifted into three copies. DOOM's and Quake's are nearly the same;
 Half-Life's `video_drm.c` has hundreds of lines more (scaling by the display chip). One copy
 would be better, with Half-Life's as the start, but the hub doesn't have to wait for it.
 
+## Building and trying it
+
+```bash
+git submodule update --init --depth 1
+```
+
+```bash
+hub/build.sh
+```
+
+The result is `output-hub/images/sdcard.img`. It is a development image: root's password is `hub`,
+on the serial console and over SSH (Ethernet). `HUB_RELEASE=1 hub/build.sh` builds one without.
+
+1. Write it to a card with Raspberry Pi Imager ("Use custom"), 4 GB or more.
+2. Start the Pi with it once. That makes the rest of the card into a drive called **HUBDATA**.
+   DOOM's shareware episode can be played right away.
+3. Put the card in a computer, and copy your games to HUBDATA. Its README says what goes where; the
+   folders are the ones on each game's own card.
+
+The menu says what is missing from a game that can't be played yet. If something fails:
+`/tmp/hub.log`, `/tmp/hub-menu.log`, `/tmp/hub-data.log` and the games' own logs.
+
+Without a Pi: `hub/test/kernel.sh` once, then for example
+
+```bash
+hub/test/emulate.py /tmp/try "until started; wait 5; shot menu; key ret; wait 15; shot doom"
+```
+
 ## Storage
 
 **Now, the SD card:** as the games do it: a small FAT partition to start from, a read-only
-system, and the rest for games and saves.
+system, and the rest for games and saves (HUBDATA, FAT32, from 1 GiB on).
 
 **Later, the SSD:** the same layout. What changes:
 
@@ -123,7 +163,7 @@ system, and the rest for games and saves.
   finds), perhaps over the network later (the kernel has a Windows-style file server).
 * **It installs itself**: started from the SD card, the menu offers to copy the system to the
   SSD. No USB adapter needed.
-* The system finds its disk by an id instead of `/dev/mmcblk0`. The copy must get a new id: with
+* The system will find its disk by an id instead of `/dev/mmcblk0`. The copy must get a new id: with
   the card and the SSD both in, two disks with the same one could be mixed up.
 * The data partition can be ext4, which survives power cuts by itself. But upper and lower case
   are different there, unlike on FAT: **to check** with a `valve` folder and with WADs.

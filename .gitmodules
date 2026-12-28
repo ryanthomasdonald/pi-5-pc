@@ -1,0 +1,15 @@
+[submodule "games/doom"]
+	path = games/doom
+	url = https://github.com/ryanthomasdonald/raspberry-doom
+	branch = main
+	shallow = true
+[submodule "games/quake"]
+	path = games/quake
+	url = https://github.com/ryanthomasdonald/raspberry-quake
+	branch = main
+	shallow = true
+[submodule "games/half-life"]
+	path = games/half-life
+	url = https://github.com/ryanthomasdonald/raspberry-half-life
+	branch = main
+	shallow = true

@@ -1,0 +1,117 @@
+#!/bin/sh
+# hub-launch - started by init on tty1: the menu, then the game chosen there, over
+# and over.
+#
+# The games are started by their own launchers, as on their own cards. Those look for
+# everything in /boot; here that is only a place to stand in for:
+#   Quake, Half-Life   the data drive (HUBDATA, /data)
+#   DOOM               its built-in files (/usr/share/hub/doom); its launcher knows
+#                      /data by itself
+# (mount --bind: the same files under a second name, nothing in between.)
+#
+# What happened is in /tmp/hub.log, /tmp/hub-menu.log and the games' own logs.
+
+DATA=/data
+CHOICE=/tmp/hub-choice
+LOG=/tmp/hub.log
+
+export RDOOM_HUB=1		# (DOOM's menu gets a Quit)
+# The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (A game's own
+# settings file on HUBDATA still decides.)
+export RQUAKE_AUDIO_CARD=auto RHL_AUDIO_CARD=auto
+
+log() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"; }
+blank() { printf '\033[2J\033[H\033[?25l' > /dev/tty1 2>/dev/null; }
+
+# Whatever a game left behind: Half-Life's launcher copies sounds to memory while it
+# runs, and mounts them. Nothing of a game stays while another one runs.
+end_session() {	# end_session SESSION: ends all of its processes
+	session_id=$1
+	for p in /proc/[0-9]*/stat; do
+		read -r stat 2>/dev/null < "$p" || continue
+		# (after the name, in brackets: state, parent, group, session)
+		# shellcheck disable=SC2086
+		set -- ${stat##*) }
+		[ "$4" = "$session_id" ] || continue
+		p=${p#/proc/}
+		kill -KILL "${p%/stat}" 2>/dev/null
+	done
+}
+tidy() {	# tidy SESSION
+	for try in 1 2 3 4 5 last; do
+		end_session "$1"
+		# (the last one mounted first)
+		left=$(awk '$2 == "/boot" || index($2, "/boot/") == 1 { print $2 }' /proc/mounts | sort -r)
+		[ -n "$left" ] || break
+		[ $try = 1 ] || sleep 0.2
+		for m in $left; do
+			if [ $try = last ]; then
+				log "$m is still in use"
+				umount -l "$m"
+			else
+				umount "$m" 2>/dev/null
+			fi
+		done
+	done
+	rm -rf /tmp/mem
+	# (in case it died while it was writing)
+	mountpoint -q "$DATA" && mount -o remount,ro "$DATA" 2>> "$LOG"
+}
+
+play() {	# play GAME
+	from=$DATA
+	case $1 in
+	doom)		run=/usr/bin/rdoom-launch; from=/usr/share/hub/doom ;;
+	quake)		run=/usr/bin/rquake-launch ;;
+	half-life)	run=/usr/bin/rhl-launch ;;
+	esac
+	log "$1: starting"
+	if ! mount --bind "$from" /boot 2>> "$LOG"; then
+		log "$1: can't mount $from"
+		return
+	fi
+	# (a session of its own, to find all of it again afterwards)
+	setsid "$run" < /dev/tty1 > /dev/tty1 2>&1 &
+	session=$!
+	wait $session
+	log "$1: ended, status $?"
+	tidy $session
+}
+
+# The display's driver may still be loading.
+i=0
+while ! ls /dev/dri/card* > /dev/null 2>&1 && [ $i -lt 100 ]; do
+	[ $i -eq 30 ] && log "no display yet, loading drivers again" && /usr/bin/rhl-coldplug
+	sleep 0.1
+	i=$((i + 1))
+done
+log "started ($(cat /etc/hub-version 2>/dev/null))"
+
+last=
+while true; do
+	rm -f "$CHOICE"
+	blank
+	HUB_CHOICE=$CHOICE HUB_LAST=$last /usr/bin/hub-menu > /tmp/hub-menu.log 2>&1
+	status=$?
+	choice=$(cat "$CHOICE" 2>/dev/null)
+	case $choice in
+	doom|quake|half-life)
+		last=$choice
+		play "$choice"
+		;;
+	off)
+		log "shutting down"
+		blank
+		poweroff
+		sleep 60
+		;;
+	*)
+		log "the menu failed (status $status)"
+		{
+			printf '\033[2J\033[H\n    THE MENU COULD NOT START:\n\n'
+			tail -n 5 /tmp/hub-menu.log
+		} > /dev/tty1 2>/dev/null
+		sleep 5
+		;;
+	esac
+done

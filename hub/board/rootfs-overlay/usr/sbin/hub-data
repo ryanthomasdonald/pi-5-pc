@@ -1,0 +1,36 @@
+#!/bin/sh
+# hub-data - the data drive, HUBDATA (/data), at every start (inittab).
+#
+# Raspberry DOOM's rdoom-data makes it out of the rest of the card the first time, checks
+# it, and mounts it read-only; this adds the other games' folders and a README. The folders
+# are the ones on each game's own card, so theirs can be copied over as they are.
+# Never fatal; what happened is in /tmp/hub-data.log.
+
+MNT=${HUB_DATA:-/data}
+FILES=${HUB_FILES:-/usr/share/hub/data}
+LOG=/tmp/hub-data.log
+RDOOM_DATA_LABEL=HUBDATA RDOOM_DATA_MNT=$MNT RDOOM_DATA_LOG=$LOG rdoom-data
+exec >> "$LOG" 2>&1
+
+grep -q " $MNT " /proc/mounts || { echo "no data drive"; exit 0; }
+missing=
+for d in WADs SoundFonts CD Quake Half-Life; do
+	[ -d "$MNT/$d" ] || missing="$missing $d"
+done
+for f in "$FILES"/*; do
+	[ -e "$MNT/${f##*/}" ] || missing="$missing ${f##*/}"
+done
+[ -n "$missing" ] || exit 0
+
+echo "adding:$missing"
+mount -o remount,rw "$MNT" || exit 0
+for n in $missing; do
+	if [ -f "$FILES/$n" ]; then
+		cp "$FILES/$n" "$MNT/$n"
+	else
+		mkdir -p "$MNT/$n"
+	fi
+done
+sync
+mount -o remount,ro "$MNT"
+exit 0

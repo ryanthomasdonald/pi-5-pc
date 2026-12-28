@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The kernel for hub/test/emulate.py: the image's own (same source, same settings), with
+# the emulator's display, card reader and bus built in. After hub/build.sh; needs its output.
+set -euo pipefail
+OUT="${HUB_OUTPUT:-$(cd "$(dirname "$0")/../.." && pwd)/output-hub}"
+SRC="$(ls -d "${OUT}"/build/linux-custom 2>/dev/null || ls -d "${OUT}"/build/linux-[0-9a-f]*/ | head -n 1)"
+KERNEL="${OUT}/test-kernel"
+mkdir -p "${KERNEL}"
+rsync -a --delete --exclude=/Image "${SRC%/}/" "${KERNEL}/src/"
+cd "${KERNEL}/src"
+scripts/config -e PCI_HOST_GENERIC -e MMC_SDHCI_PCI -e USB_XHCI_PCI -e VIRTIO_MENU -e VIRTIO \
+	-e VIRTIO_PCI -e DRM -e DRM_VIRTIO_GPU -e DRM_VIRTIO_GPU_KMS -e USB_HID -e HID_GENERIC \
+	-e SOUND -e SND -e SND_USB_AUDIO --set-str LOCALVERSION "$(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"/\1/p' .config)"
+make ARCH=arm64 CROSS_COMPILE="${OUT}/host/bin/aarch64-linux-" olddefconfig > /dev/null
+grep -E '^CONFIG_(PCI_HOST_GENERIC|MMC_SDHCI_PCI|DRM_VIRTIO_GPU|USB_XHCI_PCI)=y' .config
+make ARCH=arm64 CROSS_COMPILE="${OUT}/host/bin/aarch64-linux-" -j"$(nproc)" Image > "${KERNEL}/build.log" 2>&1 \
+	|| { tail -n 20 "${KERNEL}/build.log"; exit 1; }
+cp arch/arm64/boot/Image "${KERNEL}/Image"
+echo "${KERNEL}/Image"

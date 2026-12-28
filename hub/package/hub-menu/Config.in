@@ -1,0 +1,5 @@
+config BR2_PACKAGE_HUB_MENU
+	bool "hub-menu"
+	select BR2_PACKAGE_LIBDRM
+	help
+	  The hub's menu on the TV: pick a game.
