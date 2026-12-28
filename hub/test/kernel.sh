@@ -6,7 +6,13 @@ OUT="${HUB_OUTPUT:-$(cd "$(dirname "$0")/../.." && pwd)/output-hub}"
 SRC="$(ls -d "${OUT}"/build/linux-custom 2>/dev/null || ls -d "${OUT}"/build/linux-[0-9a-f]*/ | head -n 1)"
 KERNEL="${OUT}/test-kernel"
 mkdir -p "${KERNEL}"
-rsync -a --delete --exclude=/Image "${SRC%/}/" "${KERNEL}/src/"
+exec 9> "${KERNEL}/lock"
+flock 9		# (one at a time: they share the folder)
+# (copied once for each kernel: a new copy means compiling nearly all of it again)
+if ! cmp -s "${SRC%/}/.config" "${KERNEL}/copied.config"; then
+	rsync -a --delete "${SRC%/}/" "${KERNEL}/src/"
+	cp "${SRC%/}/.config" "${KERNEL}/copied.config"
+fi
 cd "${KERNEL}/src"
 scripts/config -e PCI_HOST_GENERIC -e MMC_SDHCI_PCI -e USB_XHCI_PCI -e VIRTIO_MENU -e VIRTIO \
 	-e VIRTIO_PCI -e DRM -e DRM_VIRTIO_GPU -e DRM_VIRTIO_GPU_KMS -e USB_HID -e HID_GENERIC \

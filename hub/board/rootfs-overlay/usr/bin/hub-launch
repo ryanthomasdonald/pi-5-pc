@@ -31,16 +31,11 @@ blank() { printf '\033[2J\033[H\033[?25l' > /dev/tty1 2>/dev/null; }
 # Whatever a game left behind: Half-Life's launcher copies sounds to memory while it
 # runs, and mounts them. Nothing of a game stays while another one runs.
 end_session() {	# end_session SESSION: ends all of its processes
-	session_id=$1
-	for p in /proc/[0-9]*/stat; do
-		read -r stat 2>/dev/null < "$p" || continue
-		# (after the name, in brackets: state, parent, group, session)
-		# shellcheck disable=SC2086
-		set -- ${stat##*) }
-		[ "$4" = "$session_id" ] || continue
-		p=${p#/proc/}
-		kill -KILL "${p%/stat}" 2>/dev/null
-	done
+	# (/proc/N/stat: number, name in brackets, state, parent, group, session)
+	pids=$(cat /proc/[0-9]*/stat 2>/dev/null | awk -v session="$1" \
+		'{ pid = $1; sub(/^.*\) /, ""); if ($4 == session) print pid }')
+	# shellcheck disable=SC2086
+	[ -z "$pids" ] || kill -KILL $pids 2>/dev/null
 }
 tidy() {	# tidy SESSION
 	for try in 1 2 3 4 5 last; do

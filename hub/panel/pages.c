@@ -73,7 +73,8 @@ static void menu(frame *f, const hub_state *s)
         fr_fill(f, i, 35 - i, 1, 2 * i + 1, 1);
         fr_fill(f, FW - 1 - i, 35 - i, 1, 2 * i + 1, 1);
     }
-    fr_text_centre(f, 64, 57, 1, strcmp(s->selected, "SHUT DOWN") ? "ENTER TO PLAY" : "PRESS ENTER");
+    fr_text_centre(f, 64, 57, 1, !strcmp(s->selected, "SHUT DOWN") ? "PRESS ENTER"
+                                 : s->missing ? "NOT INSTALLED" : "ENTER TO PLAY");
 }
 
 static void doom(frame *f, const hub_state *s)

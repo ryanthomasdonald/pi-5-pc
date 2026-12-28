@@ -42,13 +42,15 @@ card = a.card or a.output / "card.img"
 if not (a.card and card.exists()):
     shutil.copyfile(a.image, card)
     os.truncate(card, 4 << 30)          # a 4 GB card
-    # The serial console's login is on the Pi 5's port: put it on the emulator's.
+    # The serial console's login is on the Pi 5's port: put it on the emulator's. And the
+    # lights' driver is a file here, which has to be there.
     with open(card, "rb") as f:
         second = struct.unpack("<I", f.read(512)[446 + 16 + 8:][:4])[0] * 512
     debugfs = [out_default / "host/sbin/debugfs", "-w", f"{card}?offset={second}"]
     table = subprocess.run([debugfs[0], "-R", "cat /etc/inittab", debugfs[2]], check=True,
                            capture_output=True, text=True).stdout
-    (a.output / "inittab").write_text(table.replace("ttyAMA10", "ttyAMA0"))
+    (a.output / "inittab").write_text(table.replace("ttyAMA10", "ttyAMA0").replace(
+        "\ntty1::", "\n::sysinit:/bin/touch /tmp/lights\ntty1::", 1))
     subprocess.run([*debugfs, "-f", "-"], check=True, capture_output=True, text=True,
                    input=f"rm /etc/inittab\nwrite {a.output}/inittab /etc/inittab\n")
 width, height = a.size.split("x")
@@ -59,6 +61,7 @@ class Machine:
     def __init__(self):
         self.said = b""
         self.seen = 0
+        self.shell = False
         sockets = [a.output / "monitor", a.output / "serial"]
         for s in sockets:
             s.unlink(missing_ok=True)
@@ -66,7 +69,7 @@ class Machine:
             "qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a76", "-smp", "4", "-m", "2G",
             "-kernel", a.kernel, "-append",
             "root=/dev/mmcblk0p2 rootwait ro console=ttyAMA0,115200 vt.global_cursor_default=0 "
-            "consoleblank=0 loglevel=4 usbhid.mousepoll=1 usbhid.kbpoll=1 "
+            "consoleblank=0 loglevel=1 usbhid.mousepoll=1 usbhid.kbpoll=1 "
             # (init and all it starts get these as their environment)
             f"HUB_SCREEN_FILE=/tmp/front.pgm HUB_LEDS=/tmp/lights {a.set}",
             "-drive", f"if=none,id=card,format=raw,file={card}",
@@ -115,19 +118,19 @@ class Machine:
                 return True
         return False
 
-    def run(self, command):             # a root shell on the serial console
-        if b"# " not in self.said[-200:]:
+    def run(self, command):             # in a root shell on the serial console
+        if not self.shell:
             self.serial.sendall(b"\n")
-            self.until("login: ", 30)
-            self.serial.sendall(b"root\n")
-            self.until("assword: ", 20)
-            self.serial.sendall(b"hub\n")
-            self.until("# ", 20)
-        self.serial.sendall(command.encode() + b"; echo END-$?-\n")
-        self.until("; echo END-", 10)
+            for ask, answer in ("login: ", b"root\n"), ("assword: ", b"hub\n"), ("# ", b"stty -echo\n"):
+                self.until(ask, 30)
+                self.serial.sendall(answer)
+            self.until("# ", 10)
+            self.shell = True
+        serial_log.write(b"\n$ " + command.encode() + b"\n")
         start = self.seen
+        self.serial.sendall(command.encode() + b"; echo END-$?-\n")
         self.until("END-", 60)
-        said = self.said[start:self.seen]
+        said = self.said[start:self.seen - 4]
         self.until("# ", 10)
         return said.decode(errors="replace").replace("\r", "")
 
@@ -148,7 +151,7 @@ for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key
             m.tell(f"sendkey {name} 80")
             m.listen(0.4)
     elif what == "sh":
-        m.run(rest)
+        print(f"$ {rest}\n{m.run(rest).strip()}")
     elif what == "shot":
         m.tell(f"screendump {a.output}/{rest}.ppm")
         m.listen(0.5)
@@ -156,12 +159,11 @@ for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key
         said = m.run("gzip -c /tmp/front.pgm | base64; echo =====; od -An -tu1 /tmp/lights")
         picture, _, lights = said.partition("=====")
         try:
-            picture = picture[picture.index("H4sI"):]
             (a.output / f"{rest}.pgm").write_bytes(gzip.decompress(base64.b64decode(picture)))
         except (ValueError, OSError) as e:
             print(f"front {rest}: no picture ({e})")
             failed = 1
-        print(f"front {rest}: lights", " ".join(lights.replace("END-", "").split()))
+        print(f"front {rest}: lights", " ".join(lights.split()))
     elif what == "power":
         m.tell("system_powerdown")
         m.listen(0.5)

@@ -234,6 +234,11 @@ Each ends with something to try.
    HUBDATA; Shut Down does. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), Quake
    on one at all, unpacking a Quake CD here, and Half-Life with its game files.*
 2. **The case.** Screen, lights, fans, power button.
+   *Built. In the emulator, on the real image: the screen's pages (as pictures) and the lights follow
+   the menu and the games; short presses turn the pages; the button held during DOOM, Quake, DOOM's
+   menu and the hub's ends them properly and shuts down, with HUBDATA clean. `config.txt`'s settings
+   merge into both Pi 5 device trees (Raspberry Pi's `dtmerge`). Not tried yet: all of the
+   real hardware, and what the panel costs a game ("To prove it", above).*
 3. **The games talk to the panel.** Health, ammo, map, FPS; lights that flash when hurt.
 4. **The SSD.** Installs itself, takes games from a USB stick.
 5. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's

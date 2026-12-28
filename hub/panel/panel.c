@@ -38,7 +38,7 @@
 #define DIM_S 60        /* then the screen is dimmed: these screens burn in */
 #define GIVE_UP_S 10    /* a game that doesn't end: shut down anyway */
 
-typedef enum { AT_MENU, AT_GAME, AT_END } mode;
+typedef enum { AT_START, AT_MENU, AT_GAME, AT_END } mode;
 
 static struct {
     /* settings */
@@ -86,6 +86,17 @@ static const char *text(const char *name, const char *otherwise)
 
 /* ---- what goes on ---- */
 
+static void count_games(void)
+{
+    static const char *const ids[NGAMES] = { "doom", "quake", "half-life" };
+    P.state.games = 0;
+    for (int i = 0; i < NGAMES; i++) {
+        game_note n;
+        game_look(ids[i], P.data, &n);
+        P.state.games += n.ready;
+    }
+}
+
 static void look(double t)
 {
     char line[64] = "", what[16] = "", which[16] = "";
@@ -103,18 +114,16 @@ static void look(double t)
         return;
     if (m != P.at || m == AT_GAME)
         P.since = t;
-    if (m == AT_MENU && P.at != AT_MENU) {
-        static const char *const ids[NGAMES] = { "doom", "quake", "half-life" };
-        P.state.games = 0;
-        for (int i = 0; i < NGAMES; i++) {
-            game_note n;
-            game_look(ids[i], P.data, &n);
-            P.state.games += n.ready;
-        }
-    }
+    if (m == AT_MENU && P.at != AT_MENU)
+        count_games();
     P.at = m;
     if (m != AT_END)
         snprintf(P.game, sizeof(P.game), "%s", game);
+    if (m == AT_MENU) {
+        game_note n;
+        game_look(P.game, P.data, &n);
+        P.state.missing = !n.ready;
+    }
     P.turned = -1;
     P.touched = t;
 }
@@ -172,6 +181,8 @@ static const char *page_now(double t)
     static const char *const at_menu[] = { "menu", "home", "machine" };
     if (P.at == AT_END)
         return "off";
+    if (P.at == AT_START)
+        return "home";
     if (P.at == AT_MENU) {
         int first = t - P.touched < MENU_S && P.game[0] ? 0 : 1;
         return at_menu[P.turned < 0 ? first : P.turned % 3];
@@ -275,10 +286,11 @@ static void open_parts(void)
     P.data = text("HUB_DATA", "/data");
     P.file = text("HUB_SCREEN_FILE", NULL);
     P.turned = -1;
-    P.at = AT_END;      /* (so that the first look is a change) */
+    P.at = AT_START;
     P.state = (hub_state){ .health = -1, .armour = -1, .ammo = -1, .fps = -1, .cd_track = -1 };
     face_load(&P.marine, text("HUB_WAD", "/usr/share/hub/doom/doom1.wad"), 100);
     P.state.marine = &P.marine;
+    count_games();
     lights_open(&P.lit, text("HUB_LEDS", "/dev/leds0"), number("HUB_LIGHTS", 40));
     P.button_fd = button_open();
     P.watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);

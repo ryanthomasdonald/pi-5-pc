@@ -12,6 +12,7 @@ typedef struct {
     int ssd_temp, ssd_used_gb, ssd_size_gb;
     /* the menu */
     char selected[24];
+    int missing;                /* ...and its files aren't there */
     int games;
     /* the game being played */
     char map[24];
