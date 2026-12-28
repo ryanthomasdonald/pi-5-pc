@@ -18,7 +18,7 @@ are the real ones, drawing through a real display driver, but it is much slower 
 and nothing here says anything about speed, the HDMI output or the case's hardware.
 Options: --image, --kernel, --size 1920x1080 (the screen), --card FILE (used again, and kept).
 """
-import argparse, os, pathlib, re, shutil, socket, subprocess, sys, time
+import argparse, os, pathlib, re, shutil, socket, struct, subprocess, sys, time
 
 root = pathlib.Path(__file__).resolve().parents[2]
 out_default = pathlib.Path(os.environ.get("HUB_OUTPUT", root / "output-hub"))
@@ -36,6 +36,15 @@ card = a.card or a.output / "card.img"
 if not (a.card and card.exists()):
     shutil.copyfile(a.image, card)
     os.truncate(card, 4 << 30)          # a 4 GB card
+    # The serial console's login is on the Pi 5's port: put it on the emulator's.
+    with open(card, "rb") as f:
+        second = struct.unpack("<I", f.read(512)[446 + 16 + 8:][:4])[0] * 512
+    debugfs = [out_default / "host/sbin/debugfs", "-w", f"{card}?offset={second}"]
+    table = subprocess.run([debugfs[0], "-R", "cat /etc/inittab", debugfs[2]], check=True,
+                           capture_output=True, text=True).stdout
+    (a.output / "inittab").write_text(table.replace("ttyAMA10", "ttyAMA0"))
+    subprocess.run([*debugfs, "-f", "-"], check=True, capture_output=True, text=True,
+                   input=f"rm /etc/inittab\nwrite {a.output}/inittab /etc/inittab\n")
 width, height = a.size.split("x")
 serial_log = open(a.output / "serial.txt", "wb")
 

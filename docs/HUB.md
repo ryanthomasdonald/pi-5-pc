@@ -12,8 +12,7 @@ This file says what was found out, what was decided and why, and what comes next
 * **The OS is ours, built with Buildroot**, as each of the three games already is. They
   share a kernel commit, a toolchain and a hardware layer (`src/platform`), and each has
   a Buildroot tree with a name of its own, so one build can take all three.
-  **Checked:** all three trees and their packages load into one Pi 5 configuration
-  (Buildroot 2026.08.2) without a conflict. It has not been compiled yet.
+  **Checked:** it builds, and starts in an emulator (stage 1, below).
 * **Nothing of SunFounder's software goes on it.** Theirs is a Python service for
   Raspberry Pi OS, with a database and a web page. What we need from it is which pin does
   what. The kernel we already use has a driver for nearly everything.
@@ -205,6 +204,11 @@ mkdir -p /tmp/pages && build/hub-oled preview /tmp/pages path/to/doom1.wad
 Each ends with something to try.
 
 1. **The hub on an SD card.** One image, the menu, three games. Any Pi 5; no case needed.
+   *Built. In the emulator (`hub/test`): the first start makes HUBDATA; DOOM and Quake (with
+   LibreQuake's data) are played and quit back to the menu; a game that fails comes back to it as
+   well; a DOOM save is there after pulling the power 2 s later; writing the image again keeps
+   HUBDATA; Shut Down does. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), Quake
+   on one at all, unpacking a Quake CD here, and Half-Life with its game files.*
 2. **The case.** Screen, lights, fans, power button.
 3. **The games talk to the panel.** Health, ammo, map, FPS; lights that flash when hurt.
 4. **The SSD.** Installs itself, takes games from a USB stick.
