@@ -1,0 +1,157 @@
+# The game hub: plan
+
+One Raspberry Pi 5 in a SunFounder Pironman 5 case that starts into a menu of games:
+Raspberry DOOM, Raspberry Quake and Raspberry Half-Life. No desktop, no package manager.
+The case's screen, lights, fans and power button belong to it.
+
+This file says what was found out, what was decided and why, and what comes next.
+**Checked** means tried or read in the source; **to check** needs the real hardware.
+
+## In short
+
+* **The OS is ours, built with Buildroot**, as each of the three games already is. They
+  share a kernel commit, a toolchain and a hardware layer (`src/platform`), and each has
+  a Buildroot tree with a name of its own, so one build can take all three.
+  **Checked:** all three trees and their packages load into one Pi 5 configuration
+  (Buildroot 2026.08.2) without a conflict. It has not been compiled yet.
+* **Nothing of SunFounder's software goes on it.** Theirs is a Python service for
+  Raspberry Pi OS, with a database and a web page. What we need from it is which pin does
+  what. The kernel we already use has a driver for nearly everything.
+* **The SSD can wait.** The hub runs from an SD card first, on any Pi 5, without the case.
+
+## The hardware (base Pironman 5)
+
+From SunFounder's documentation (the `docs` branch of their repository), `pm_auto` (their
+driver library) and `overlays/sunfounder-pironman5.dtbo`.
+
+| Part | Wired to | How the hub drives it |
+|---|---|---|
+| Screen, 0.96", 128x64, white, SSD1306 | I2C bus 1, address 0x3C | `hub/oled`, through `/dev/i2c-1` |
+| 4 WS2812 lights | GPIO 10 (jumper J9, upper pins) | kernel: `dtoverlay=ws2812-pio,gpio=10,num_leds=4` |
+| 2 case fans, on or off only | GPIO 6, together (J9, lower pins) | kernel: `dtoverlay=gpio-fan,gpiopin=6,temp=60000` |
+| Cooler's fan, with speed control | the Pi's fan connector | kernel, by temperature; nothing to do |
+| Power button | the Pi's own (J2 pads) | an input device, `pwr_button` |
+| Infrared receiver, 38 kHz | GPIO 13 (jumper J8) | kernel: `dtoverlay=gpio-ir,gpio_pin=13` |
+| M.2 slot, 2230 to 2280, PCIe 2.0 x1 | the Pi's PCIe connector | kernel, built in; `dtparam=pciex1` |
+| Clock battery holder, CR1220 or ML1220 | the Pi's clock connector | kernel |
+
+* **Don't use the kernel's own driver for the screen** (`ssd130x`). It makes the screen a
+  display like a monitor, always "connected", and the games take the first display that is.
+* **A CR1220 must not be charged**: never set `rtc_bbat_vchg` with one fitted.
+* With a battery the clock is right at power-on. Half-Life now guesses it from the newest save.
+* **No sound output**: no jack, no speaker. HDMI or a USB sound card, as on any Pi 5.
+* The games only take over keyboards and mice, so the hub can read the power button while
+  one runs (**checked** in `input_evdev.c`).
+
+## How it fits together
+
+```
+ firmware -> kernel -> init
+                        |-- hub-menu    on the TV: pick a game. Ends when one is picked
+                        |     `-- rdoom-launch | rquake-launch | rhl-launch
+                        |         (the menu comes back when the game ends)
+                        `-- hub-panel   always running: screen, lights, power button
+                              ^
+              /run/hub/state  |  "game=doom map=E1M3 health=64 fps=60"
+              written by the menu, and later by the games
+```
+
+* **One program has the TV at a time.** Raspberry DOOM's menu and game already take turns
+  like this.
+* **The panel is a process of its own**, so a game that crashes can't take the power button
+  with it, and it can't cost a game a frame.
+* **Power button**: a short press turns the page, holding it for 2 s ends the game properly
+  (SIGTERM), then shuts down. Holding it for 5 s or more cuts the power: that is the Pi itself.
+
+### What goes where
+
+```
+hub/external.*, configs/, board/   the Buildroot tree: kernel, boot files, image
+hub/menu/                          the menu on the TV
+hub/oled/                          the front screen (started)
+games/doom, quake, half-life       the games' repositories, as submodules
+```
+
+Submodules pin each game to a commit, so a hub image can always be built again. The games
+keep working as images of their own.
+
+### What the games need changed
+
+| | |
+|---|---|
+| All three | The launchers are not part of the packages, and Quake's and Half-Life's have `/boot` written into them. They need a setting for where the game's folder is. |
+| All three | The launchers look for `/etc/<game>-version`, which each image writes for itself: the hub has to write them. |
+| Quake | Has only run on a Pi 4. Needs `RQUAKE_AUDIO_CARD=auto`: its default is the jack. |
+| DOOM, Quake | Half-Life's setting for the mouse (`usbhid.mousepoll=1`) and its safer loading of drivers at start-up (`rhl-coldplug`) should be the hub's, for all. |
+| Half-Life | The start-up script that uses `rhl-coldplug`, `etc/init.d/S10mdev`, isn't in its repository: `*.d` in `.gitignore` matches the folder `init.d`. An image built from a fresh copy has Buildroot's script, the one that can load no drivers, and only the launcher's second try after 3 s. |
+| Unmerged work | The mouse fixes (`v2.0.1-mouse`, `claude/mouse-fix`) and Half-Life's latest (`claude/beautiful-dirac-sk4hvj`) are not in `main` yet. |
+
+`src/platform` has drifted into three copies. DOOM's and Quake's are nearly the same;
+Half-Life's `video_drm.c` has hundreds of lines more (scaling by the display chip). One copy
+would be better, with Half-Life's as the start, but the hub doesn't have to wait for it.
+
+## Storage
+
+**Now, the SD card:** as the games do it: a small FAT partition to start from, a read-only
+system, and the rest for games and saves.
+
+**Later, the SSD:** the same layout. What changes:
+
+* **An SSD inside a case can't be put in a PC to copy games onto it.** So the hub has to
+  take them itself: from a USB stick first (plug it in, the menu offers to copy what it
+  finds), perhaps over the network later (the kernel has a Windows-style file server).
+* **It installs itself**: started from the SD card, the menu offers to copy the system to the
+  SSD. No USB adapter needed.
+* The system finds its disk by an id instead of `/dev/mmcblk0`. The copy must get a new id: with
+  the card and the SSD both in, two disks with the same one could be mixed up.
+* The data partition can be ext4, which survives power cuts by itself. But upper and lower case
+  are different there, unlike on FAT: **to check** with a `valve` folder and with WADs.
+
+**Starting from the SSD** needs a setting in the Pi itself, once: Raspberry Pi Imager >
+Misc utility images > Bootloader > NVMe/USB Boot, on a spare card. SunFounder's guide stops there.
+Raspberry Pi's says that adapters that aren't "HAT+" also need `PCIE_PROBE=1`: **to check**.
+At the same time, `POWER_OFF_ON_HALT=1`: without it the front screen and the case fans stay on
+after shutting down.
+
+**Which SSD**: SunFounder lists some as unstable, mainly those with Phison E21 and E27T
+controllers, and the WD SN740. On their list of ones that work: Samsung 970 EVO Plus and 980,
+Kingston NV2, WD SN550, and Raspberry Pi's own. PCIe 2.0 x1 is about 500 MB/s, so a fast one is wasted.
+
+## The front screen
+
+`hub/oled` draws the pages and drives the screen. It needs no libraries, and draws to picture
+files on a PC. **Checked** against a pretend SSD1306 (`make test`); **to check** on the real one.
+
+```bash
+cd hub/oled
+make test
+mkdir -p /tmp/pages && build/hub-oled preview /tmp/pages path/to/doom1.wad
+```
+
+`build/hub-oled demo path/to/doom1.wad` shows them on the case, on Raspberry Pi OS too
+(as root, with `dtparam=i2c_arm=on` and `modprobe i2c-dev`, and SunFounder's service stopped).
+
+* The font is Raspberry DOOM's "Bespoke 5x5". The marine's face comes from the player's own WAD,
+  and gets worse with his health.
+* What a page can show depends on who tells it: title, time played, temperatures and fan need
+  nothing from the games; FPS a few lines in `src/platform`; health, ammo and map a few lines
+  in each engine.
+* Such screens burn in: it should dim after a while, move by a pixel now and then, and go dark
+  when the menu has been left alone.
+
+## Stages
+
+Each ends with something to try.
+
+1. **The hub on an SD card.** One image, the menu, three games. Any Pi 5; no case needed.
+2. **The case.** Screen, lights, fans, power button.
+3. **The games talk to the panel.** Health, ammo, map, FPS; lights that flash when hurt.
+4. **The SSD.** Installs itself, takes games from a USB stick.
+5. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
+   `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
+
+## Licences
+
+The games are separate programs side by side, each under its own licence. Half-Life's game code
+is Valve's SDK, "for free only": an image with it in can be given away, not sold. Everyone brings
+their own game files; only DOOM's shareware WAD may come along.
