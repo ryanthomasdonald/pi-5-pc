@@ -277,8 +277,34 @@ Each ends with something to try.
    on a free Quake map, where health, suit, clips, grenades, the crowbar and dying all come through.
    Not tried yet: Half-Life with its own files, and Quake's CD track.*
 4. **The SSD.** Installs itself, takes games from a USB stick.
-5. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
+   *Built. In the emulator: installed on an empty SSD, also after being cut off halfway, and started
+   from it without the card; an SSD with something else on it isn't touched before "Erase"; the hub on
+   an SSD replaced, its own games and saves kept; games from a stick, with the power cut at 46%, and every
+   file the same as on the stick afterwards. The data drive at 1 TB: made and checked on a PC. Not
+   tried yet: a real SSD, and the Pi 5 starting from one.*
+5. **Settings.** Everything the case can do, from the menu. What is possible: below.
+6. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
+
+### Settings: what is possible
+
+Looked up in the kernel's source and SunFounder's; none of it built yet.
+
+| What | Can it be set? |
+|---|---|
+| **The cooler's fan** | Any speed, at any time (`pwm1`, 0 to 255), and it reports its real speed. So a curve by temperature is possible, smooth instead of the kernel's four steps, from the processor's and the SSD's temperature. The kernel's own control stays underneath, moved up to a high temperature: if the hub's ever stops, the fan still goes to full speed, and the Pi's own limits are untouched. |
+| **The two case fans** | On or off, both together: they hang on one pin (GPIO 6). When they come on can be set, also by the SSD's temperature. Slower speeds might work by switching them very fast (`dtoverlay=pwm-pio`, the Pi 5 can do that on any pin), but they weren't made for that: they may hum, or not start. **To try** on the real ones. |
+| **The case fans' own LEDs** | No. On the base Pironman 5 they have no wire of their own: they are lit while the fan runs. (The Max has one, on GPIO 5.) |
+| **The four lights** | Everything: colour of each one, brightness, effects (still, breathing, flowing, rainbow, by temperature), following the game or not, the flash when hurt. More of them can be connected to the case's "RGB OUT". |
+| **The front screen** | On, brightness, upside down, when it dims and goes dark, which pages. |
+| **Network, by cable** | Address by itself or fixed, name of the hub, SSH on or off, the clock from the internet. |
+| **Wi-Fi** | The Pi 5 has it, and the kernel its driver; the hub switches it off now. It needs three more packages (firmware, `wpa_supplicant`, the rules for each country) and a page to pick a network and type its password. |
+| **Sound** | Which output: HDMI 1, HDMI 2, USB; for all three games at once. |
+| **Time zone** | Yes. |
+
+Settings that only the kernel or the firmware reads (how many lights there are, the case fans' pin)
+are in `config.txt` and need a restart; the others can change while one looks. All of it goes to
+`hub.env` on HUBDATA, as now.
 
 ## Licences
 
