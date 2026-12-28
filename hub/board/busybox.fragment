@@ -1,0 +1,2 @@
+# pkill, for a look around over SSH (hub-launch does without it)
+CONFIG_PKILL=y
