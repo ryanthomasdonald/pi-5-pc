@@ -1,0 +1,158 @@
+/* pages.c - see pages.h. */
+#include "pages.h"
+
+#include <stdio.h>
+
+static void number(char out[16], int v, const char *unit)
+{
+    if (v < 0)
+        snprintf(out, 16, "-");
+    else
+        snprintf(out, 16, "%d%s", v, unit);
+}
+
+/* "0:42:07" played, "60 FPS", along the bottom. */
+static void game_foot(frame *f, const hub_state *s, int x)
+{
+    char t[32];
+    snprintf(t, sizeof(t), "%d:%02d", s->seconds / 3600, s->seconds / 60 % 60);
+    fr_text(f, x, 59, 1, t, 1);
+    if (s->fps >= 0) {
+        snprintf(t, sizeof(t), "%d FPS", s->fps);
+        fr_text_right(f, FW, 59, 1, t);
+    }
+}
+
+static void home(frame *f, const hub_state *s)
+{
+    char t[48];
+    fr_text_centre(f, 64, 14, 4, s->clock[0] ? s->clock : "--:--");
+    snprintf(t, sizeof(t), "%d GAMES READY", s->games);
+    fr_text_centre(f, 64, 44, 1, t);
+    if (s->cpu_temp >= 0) {
+        snprintf(t, sizeof(t), "%d" DEG "C", s->cpu_temp);
+        fr_text(f, 0, 59, 1, t, 1);
+    }
+    fr_text_right(f, FW, 59, 1, s->ip);
+}
+
+static void menu(frame *f, const hub_state *s)
+{
+    int sc = fr_text_width(3, s->selected) <= FW - 20 ? 3 : 2;
+    fr_text_centre(f, 64, 4, 1, "SELECT GAME");
+    fr_fill(f, 0, 13, FW, 1, 1);
+    fr_text_centre(f, 64, 32 - 5 * sc / 2 + 3, sc, s->selected);
+    for (int i = 0; i < 4; i++) { /* arrows either side */
+        fr_fill(f, i, 35 - i, 1, 2 * i + 1, 1);
+        fr_fill(f, FW - 1 - i, 35 - i, 1, 2 * i + 1, 1);
+    }
+    fr_text_centre(f, 64, 57, 1, "ENTER TO PLAY");
+}
+
+static void doom(frame *f, const hub_state *s)
+{
+    char t[16];
+    int x = 4;
+    if (s->marine && s->marine->w) {
+        fr_grey(f, 0, (FH - 2 * s->marine->h) / 2, s->marine->w, s->marine->h, 2,
+                s->marine->grey, s->marine->alpha);
+        x = 2 * s->marine->w + 6;
+    }
+    fr_text(f, x, 0, 1, s->map, 1);
+    number(t, s->health, "%");
+    fr_text(f, x, 12, 4, t, 1);
+    fr_text(f, x, 38, 1, "ARMOR", 1);
+    number(t, s->armour, "%");
+    fr_text_right(f, FW, 38, 1, t);
+    fr_text(f, x, 47, 1, "AMMO", 1);
+    number(t, s->ammo, "");
+    fr_text_right(f, FW, 47, 1, t);
+    game_foot(f, s, x);
+}
+
+static void quake(frame *f, const hub_state *s)
+{
+    char t[24];
+    fr_fill(f, 0, 0, FW, 9, 1);
+    fr_text(f, 2, 2, 1, "QUAKE", 0);
+    fr_text(f, FW - 2 - fr_text_width(1, s->map), 2, 1, s->map, 0);
+    static const char *label[3] = { "ARMOR", "HEALTH", "AMMO" };
+    const int value[3] = { s->armour, s->health, s->ammo };
+    for (int i = 0; i < 3; i++) {
+        int cx = 21 + i * 43;
+        number(t, value[i], "");
+        fr_text_centre(f, cx, 17, 2, t);
+        fr_text_centre(f, cx, 31, 1, label[i]);
+        if (i)
+            fr_fill(f, i * 43 - 1, 14, 1, 24, 1);
+    }
+    /* the CD's own music, with a disc */
+    fr_ring(f, 7, 48, 6, 4);
+    if (s->cd_track >= 2)
+        snprintf(t, sizeof(t), "CD TRACK %02d", s->cd_track);
+    else
+        snprintf(t, sizeof(t), "NO MUSIC");
+    fr_text(f, 18, 46, 1, t, 1);
+    game_foot(f, s, 0);
+}
+
+static void half_life(frame *f, const hub_state *s)
+{
+    char t[16];
+    fr_ring(f, 19, 19, 18, 3);
+    for (int i = 0; i < 4; i++) { /* a lambda */
+        fr_line(f, 13 + i, 9, 23 + i, 28);
+        fr_line(f, 18 + i, 17, 11 + i, 28);
+    }
+    fr_fill(f, 11, 9, 5, 3, 1);
+    fr_fill(f, 24, 26, 5, 3, 1);
+    fr_text(f, 44, 0, 1, s->map, 1);
+    fr_fill(f, 44, 15, 11, 3, 1); /* health: a cross */
+    fr_fill(f, 48, 11, 3, 11, 1);
+    number(t, s->health, "");
+    fr_text(f, 62, 9, 3, t, 1);
+    fr_text(f, 44, 31, 1, "SUIT", 1);
+    fr_bar(f, 74, 29, 54, 9, s->armour);
+    fr_text(f, 44, 45, 1, "AMMO", 1);
+    number(t, s->ammo, "");
+    fr_text(f, 74, 43, 2, t, 1);
+    game_foot(f, s, 0);
+}
+
+static void machine(frame *f, const hub_state *s)
+{
+    char t[32];
+    number(t, s->cpu_temp, DEG "C");
+    fr_text(f, 0, 0, 3, t, 1);
+    fr_text_right(f, FW, 0, 1, "CPU");
+    number(t, s->cpu_load, "%");
+    fr_text_right(f, FW, 10, 1, t);
+    fr_text(f, 0, 23, 1, "FAN", 1);
+    number(t, s->fan_rpm, " RPM");
+    fr_text_right(f, FW, 23, 1, t);
+    fr_text(f, 0, 33, 1, "SSD", 1);
+    if (s->ssd_size_gb > 0) {
+        fr_bar(f, 24, 31, 56, 9, (int)(100LL * s->ssd_used_gb / s->ssd_size_gb));
+        number(t, s->ssd_temp, DEG "C");
+        fr_text_right(f, FW, 33, 1, t);
+        snprintf(t, sizeof(t), "%d OF %d GB", s->ssd_used_gb, s->ssd_size_gb);
+        fr_text(f, 24, 44, 1, t, 1);
+    } else
+        fr_text(f, 24, 33, 1, "NOT FITTED", 1);
+    fr_fill(f, 0, 54, FW, 1, 1);
+    fr_text(f, 0, 59, 1, s->ip[0] ? s->ip : "NO NETWORK", 1);
+}
+
+static void off(frame *f, const hub_state *s)
+{
+    (void)s;
+    fr_box(f, 0, 0, FW, FH);
+    fr_text_centre(f, 64, 18, 2, "GOOD GAME");
+    fr_text_centre(f, 64, 40, 1, "SHUTTING DOWN");
+}
+
+const page PAGES[] = {
+    { "home", home },           { "menu", menu },       { "doom", doom }, { "quake", quake },
+    { "half-life", half_life }, { "machine", machine }, { "off", off },
+};
+const int NPAGES = sizeof(PAGES) / sizeof(PAGES[0]);

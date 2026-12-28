@@ -1,0 +1,31 @@
+/* pages.h - what the front screen shows. */
+#ifndef PAGES_H
+#define PAGES_H
+
+#include "face.h"
+#include "frame.h"
+
+typedef struct {
+    /* the machine; negative or empty: not known, and left out */
+    char clock[8], ip[24];
+    int cpu_temp, cpu_load, fan_rpm;
+    int ssd_temp, ssd_used_gb, ssd_size_gb;
+    /* the menu */
+    char selected[24];
+    int games;
+    /* the game being played */
+    char map[24];
+    int seconds, fps;
+    int health, armour, ammo, cd_track;
+    const face *marine; /* may be NULL */
+} hub_state;
+
+typedef struct {
+    const char *name;
+    void (*draw)(frame *f, const hub_state *s);
+} page;
+
+extern const page PAGES[];
+extern const int NPAGES;
+
+#endif
