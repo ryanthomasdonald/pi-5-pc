@@ -93,6 +93,7 @@ with it stopped, and against the game's own image (`timedemo` with vsync off; Ha
 hub/build.sh                       builds the image
 hub/external.*, configs/, board/   the Buildroot tree: kernel, boot files, image
 hub/menu/                          the menu on the TV
+hub/setup/                         the pages about drives, and what does the work
 hub/panel/                         the front of the case: screen, lights, power button
 hub/patches/                       the hub's changes to the games
 hub/test/                          boots the image in an emulator
@@ -159,24 +160,47 @@ hub/test/emulate.py /tmp/try "until started; wait 5; shot menu; key ret; wait 15
 
 ## Storage
 
-**Now, the SD card:** as the games do it: a small FAT partition to start from, a read-only
-system, and the rest for games and saves (HUBDATA, FAT32, from 1 GiB on).
+The same three partitions on an SD card and on the SSD: HUBBOOT (FAT32, 256 MB: what the Pi starts
+from), the system (384 MB, only ever read), and from 1 GiB to the end HUBDATA (FAT32: games, saves,
+settings), made at the first start.
 
-**Later, the SSD:** the same layout. What changes:
+* **The hub finds its disk by an id**, not by a name: it is in the partition table and in
+  `cmdline.txt` (`root=PARTUUID=...`). So the same image starts from a card or an SSD, and a card and
+  an SSD in at the same time are not mixed up: the installer gives the copy an id of its own.
+* **HUBDATA is FAT32 on the SSD too.** Any PC can read it (with a USB adapter), upper and lower case
+  don't matter to the games, and being writable only while something is saved has
+  kept it whole through every power cut so far.
 
-* **An SSD inside a case can't be put in a PC to copy games onto it.** So the hub has to
-  take them itself: from a USB stick first (plug it in, the menu offers to copy what it
-  finds), perhaps over the network later (the kernel has a Windows-style file server).
-* **It installs itself**: started from the SD card, the menu offers to copy the system to the
-  SSD. No USB adapter needed.
-* The system will find its disk by an id instead of `/dev/mmcblk0`. The copy must get a new id: with
-  the card and the SSD both in, two disks with the same one could be mixed up.
-* The data partition can be ext4, which survives power cuts by itself. But upper and lower case
-  are different there, unlike on FAT: **to check** with a `valve` folder and with WADs.
+### Installing on the SSD
 
-**Starting from the SSD** needs settings in the Pi itself, once: see "When the parts are here".
-SunFounder's guide only sets the order (with Raspberry Pi Imager); Raspberry Pi's says that adapters
-that aren't "HAT+" also need `PCIE_PROBE=1`: **to check** whether this one does.
+When the hub runs from a card and there is an SSD, the menu has "Install on the SSD"
+(`hub-install`, with `hub-clone` and `hub-copy` from `hub/setup`).
+
+1. It says which SSD it found and what would happen. "Back" is lit first.
+2. The system is copied, then read back from the SSD and compared. Only then does the SSD get its
+   partition table: one that was only half done doesn't start, and can simply be done again.
+3. HUBDATA is made, and the card's games, saves and settings are copied.
+4. Shut down, take the card out, switch on.
+
+**A newer hub on the SSD** goes the same way: write it to a card, start from that, "Install on the
+SSD". It finds the hub there, replaces only the system, and leaves its games and saves alone.
+
+The Pi has to be told once to look for an SSD: see "When the parts are here".
+
+### Games from a USB stick
+
+An SSD in a case can't easily be put in a PC. So with a stick plugged in the menu has
+"Copy games from USB" (`hub-usb`, `hub-copy`). FAT32 and exFAT, and to read only NTFS, HFS+ and
+ext4. It takes, from the top of the stick:
+
+* a `valve` folder (also `gearbox`, `bshift`), or a whole `Half-Life` folder from a PC: only the games in it;
+* WADs and soundfonts;
+* a Quake CD image (`.cue` and `.bin`), or an `id1` folder;
+* the folders of HUBDATA itself, saves included.
+
+What is in the hub already stays as it is, always: a save is never overwritten. Files are copied
+under another name first, and when the power goes in the middle, the next try finds out and
+does those again that may not have got to the disk.
 
 **The SSD**: a Samsung 980, 1 TB. SunFounder has that model and size on its list of ones that work.
 PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
@@ -227,7 +251,10 @@ does not help: it is started again; put `HUB_SCREEN=0` in `hub.env` first).
 3. **In the case**, check the jumpers: J9 has two, for the lights (upper pins) and the fans (lower).
    J8, the infrared receiver, can stay as it is.
 4. Then look at `/tmp/hub-panel.log`: "screen yes, lights yes, button yes".
-5. The battery holder takes a CR1220 or an ML1220. With a CR1220, never turn charging on.
+5. **The SSD**: with it in the case and the hub's card in the Pi, "Install on the SSD" in the menu.
+   If the menu doesn't have that, the Pi doesn't see the SSD: check its flat cable first.
+   If the Pi then doesn't start without the card, it is the settings of step 1.
+6. The battery holder takes a CR1220 or an ML1220. With a CR1220, never turn charging on.
 
 ## Stages
 

@@ -66,14 +66,14 @@ static void home(frame *f, const hub_state *s)
 static void menu(frame *f, const hub_state *s)
 {
     int sc = fr_text_width(3, s->selected) <= FW - 20 ? 3 : 2;
-    fr_text_centre(f, 64, 4, 1, "SELECT GAME");
+    fr_text_centre(f, 64, 4, 1, s->not_a_game ? "PI HUB" : "SELECT GAME");
     fr_fill(f, 0, 13, FW, 1, 1);
     fr_text_centre(f, 64, 32 - 5 * sc / 2 + 3, sc, s->selected);
     for (int i = 0; i < 4; i++) { /* arrows either side */
         fr_fill(f, i, 35 - i, 1, 2 * i + 1, 1);
         fr_fill(f, FW - 1 - i, 35 - i, 1, 2 * i + 1, 1);
     }
-    fr_text_centre(f, 64, 57, 1, !strcmp(s->selected, "SHUT DOWN") ? "PRESS ENTER"
+    fr_text_centre(f, 64, 57, 1, s->not_a_game ? "PRESS ENTER"
                                  : s->missing ? "NOT INSTALLED" : "ENTER TO PLAY");
 }
 
@@ -173,17 +173,33 @@ static void machine(frame *f, const hub_state *s)
     fr_text(f, 0, 23, 1, "FAN", 1);
     number(t, s->fan_rpm, " RPM");
     fr_text_right(f, FW, 23, 1, t);
-    fr_text(f, 0, 33, 1, "SSD", 1);
+    fr_text(f, 0, 33, 1, s->on_ssd ? "SSD" : "CARD", 1);
     if (s->ssd_size_gb > 0) {
-        fr_bar(f, 24, 31, 56, 9, (int)(100LL * s->ssd_used_gb / s->ssd_size_gb));
-        number(t, s->ssd_temp, DEG "C");
-        fr_text_right(f, FW, 33, 1, t);
+        fr_bar(f, 28, 31, 56, 9, (int)(100LL * s->ssd_used_gb / s->ssd_size_gb));
+        if (s->on_ssd) {
+            number(t, s->ssd_temp, DEG "C");
+            fr_text_right(f, FW, 33, 1, t);
+        }
         snprintf(t, sizeof(t), "%d OF %d GB", s->ssd_used_gb, s->ssd_size_gb);
-        fr_text(f, 24, 44, 1, t, 1);
+        fr_text(f, 28, 44, 1, t, 1);
     } else
-        fr_text(f, 24, 33, 1, "NOT FITTED", 1);
+        fr_text(f, 28, 33, 1, "NO GAMES' DRIVE", 1);
     fr_fill(f, 0, 54, FW, 1, 1);
     fr_text(f, 0, 59, 1, s->ip[0] ? s->ip : "NO NETWORK", 1);
+}
+
+static void setup(frame *f, const hub_state *s)
+{
+    char t[16];
+    if (s->percent < 0) {
+        fr_text_centre(f, 64, 24, 3, "SETUP");
+        fr_text_centre(f, 64, 57, 1, "SEE THE TV");
+        return;
+    }
+    number(t, s->percent, "%");
+    fr_text_centre(f, 64, 4, 1, "COPYING");
+    fr_text_centre(f, 64, 18, 4, t);
+    fr_bar(f, 0, 48, FW, 12, s->percent);
 }
 
 static void off(frame *f, const hub_state *s)
@@ -196,7 +212,7 @@ static void off(frame *f, const hub_state *s)
 
 const page PAGES[] = {
     { "home", home },           { "menu", menu },       { "doom", doom }, { "quake", quake },
-    { "half-life", half_life }, { "machine", machine }, { "off", off },
+    { "half-life", half_life }, { "machine", machine }, { "setup", setup }, { "off", off },
 };
 const int NPAGES = sizeof(PAGES) / sizeof(PAGES[0]);
 

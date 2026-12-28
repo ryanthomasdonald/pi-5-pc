@@ -27,6 +27,9 @@ cp "${BOARD}/config.txt" "${BOARD}/cmdline.txt" "${BINARIES_DIR}/rpi-firmware/"
 
 image sdcard.img {
 	hdimage {
+		# (its id: cmdline.txt says to start from the disk with this one, whether that is
+		# an SD card or an SSD. hub-clone gives a copy another one.)
+		disk-signature = 0x48554231
 	}
 	partition boot {
 		partition-type = 0xC

@@ -1,0 +1,46 @@
+#!/bin/sh
+# hub-install look|run|done - the hub from the SD card to the SSD, for hub-setup (which shows
+# what this says: see hub/setup/setup.c).
+#
+# hub-clone copies the system, rdoom-data makes the SSD's data drive (or finds the one that is
+# there), and hub-copy adds the card's games and saves to it. Until hub-clone has
+# checked its copy, the SSD has no partition table.
+. /usr/share/hub/disks.sh
+DATA=/data
+MNT=/tmp/ssd
+exec 2>> /tmp/hub-setup.log
+
+let_go() { while umount "$MNT" 2>/dev/null; do :; done; }
+
+ssd=$(ssd_disk) || { [ "$1" = "done" ] || echo "fail THERE IS NO SSD"; exit 0; }
+card=$(root_disk)
+case $1 in
+look)
+	hub-clone look "/dev/$card" "/dev/$ssd"
+	;;
+run)
+	let_go
+	mkdir -p "$MNT"
+	hub-clone run "/dev/$card" "/dev/$ssd" || exit 0
+	echo "progress 0 MAKING THE GAMES' DRIVE"
+	RDOOM_DATA_DISK=/dev/$ssd RDOOM_DATA_MNT=$MNT RDOOM_DATA_LABEL=HUBDATA \
+		RDOOM_DATA_LOG=/tmp/hub-setup.log rdoom-data
+	if ! grep -q " $MNT " /proc/mounts || ! mount -o remount,rw "$MNT"; then
+		echo "fail THE SSD'S GAMES' DRIVE COULD NOT BE MADE"
+		exit 0
+	fi
+	if ! grep -q " $DATA " /proc/mounts || hub-copy run card "$DATA" "$MNT"; then
+		HUB_DATA=$MNT hub-data fill
+		sync
+		echo "line "
+		echo "line THE HUB IS ON THE SSD."
+		echo "line SHUT DOWN, TAKE THE SD CARD OUT, AND SWITCH IT ON AGAIN."
+		echo "off SHUT DOWN"
+	fi
+	let_go
+	;;
+done)
+	let_go
+	;;
+esac
+exit 0

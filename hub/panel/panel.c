@@ -3,6 +3,7 @@
  *
  * What goes on is in HUB_RUN/now, one line:
  *   menu GAME      the menu is up, with this game chosen     (hub-menu)
+ *   setup N        copying something, N percent of it done   (hub-setup)
  *   doom, quake, half-life   being played                    (hub-launch)
  *   off            shutting down                             (hub-launch)
  * How a game goes is in HUB_RUN/status, which the game itself writes (hub_status.h): ten
@@ -44,7 +45,7 @@
 #define OUCH_S 0.8      /* the marine's face, when he was hurt */
 #define GIVE_UP_S 10    /* a game that doesn't end: shut down anyway */
 
-typedef enum { AT_START, AT_MENU, AT_GAME, AT_END } mode;
+typedef enum { AT_START, AT_MENU, AT_SETUP, AT_GAME, AT_END } mode;
 
 static struct {
     /* settings */
@@ -120,7 +121,8 @@ static void look(double t)
     fclose(f);
     if (sscanf(line, "%15s %15s", what, which) < 1)
         return;         /* (just being written) */
-    mode m = !strcmp(what, "menu") ? AT_MENU : !strcmp(what, "off") ? AT_END : AT_GAME;
+    mode m = !strcmp(what, "menu") ? AT_MENU : !strcmp(what, "off") ? AT_END
+           : !strcmp(what, "setup") ? AT_SETUP : AT_GAME;
     const char *game = m == AT_GAME ? what : which;
     if (m == P.at && !strcmp(game, P.game))
         return;
@@ -135,7 +137,8 @@ static void look(double t)
         game_note n;
         game_look(P.game, P.data, &n);
         P.state.missing = !n.ready;
-    }
+    } else if (m == AT_SETUP)
+        P.state.percent = which[0] ? atoi(which) : -1;
     P.turned = -1;
     P.touched = t;
 }
@@ -194,7 +197,7 @@ static int follow(double t)
  * launchers: those would be gone at once, and the game with them.) */
 static int end_games(void)
 {
-    static const char *const names[] = { "hub-menu", "rdoom", "rdoom-loader", "rquake", "xash3d" };
+    static const char *const names[] = { "hub-menu", "hub-setup", "rdoom", "rdoom-loader", "rquake", "xash3d" };
     int found = 0;
     DIR *d = opendir("/proc");
     if (!d)
@@ -243,6 +246,8 @@ static const char *page_now(double t)
         return "off";
     if (P.at == AT_START)
         return "home";
+    if (P.at == AT_SETUP)
+        return "setup";
     if (P.at == AT_MENU) {
         int first = t - P.touched < MENU_S && P.game[0] ? 0 : 1;
         return at_menu[P.turned < 0 ? first : P.turned % 3];
@@ -266,7 +271,7 @@ static void draw(double t)
 {
     static const struct { const char *id, *name; } titles[] = {
         { "doom", "DOOM" }, { "quake", "QUAKE" }, { "half-life", "HALF-LIFE" },
-        { "off", "SHUT DOWN" } };
+        { "usb", "USB STICK" }, { "ssd", "INSTALL" }, { "off", "SHUT DOWN" } };
     hub_state *s = &P.state;
     frame f;
     fr_clear(&f);
@@ -281,9 +286,11 @@ static void draw(double t)
                               P.hurt != 0);
         s->seconds = (int)(t - P.since);
         s->selected[0] = 0;
-        for (int i = 0; i < 4; i++)
-            if (!strcmp(P.game, titles[i].id))
+        for (int i = 0; i < 6; i++)
+            if (!strcmp(P.game, titles[i].id)) {
                 strcpy(s->selected, titles[i].name);
+                s->not_a_game = i >= NGAMES;
+            }
         (p ? p : page_named("home"))->draw(&f, s);
     }
     if (P.file) {               /* (tests: into a file as well) */

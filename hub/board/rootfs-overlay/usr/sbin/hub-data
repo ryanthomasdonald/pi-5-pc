@@ -1,15 +1,22 @@
 #!/bin/sh
 # hub-data - the data drive, HUBDATA (/data), at every start (inittab).
 #
-# Raspberry DOOM's rdoom-data makes it out of the rest of the card the first time, checks
-# it, and mounts it read-only; this adds the other games' folders and a README. The folders
-# are the ones on each game's own card, so theirs can be copied over as they are.
-# Never fatal; what happened is in /tmp/hub-data.log.
-
+# Raspberry DOOM's rdoom-data makes it out of the rest of the disk the hub runs from (SD card or
+# SSD) the first time, checks it, and mounts it read-only; this adds the other games' folders and
+# a README. The folders are the ones on each game's own card, so theirs can be copied over as
+# they are. Never fatal; what happened is in /tmp/hub-data.log.
+#
+# "hub-data fill" only does the second half (hub-install, for the SSD's).
+. /usr/share/hub/disks.sh
 MNT=${HUB_DATA:-/data}
 FILES=${HUB_FILES:-/usr/share/hub/data}
 LOG=/tmp/hub-data.log
-RDOOM_DATA_LABEL=HUBDATA RDOOM_DATA_MNT=$MNT RDOOM_DATA_LOG=$LOG rdoom-data
+if [ "$1" != fill ]; then
+	disk=$(root_disk)
+	echo "runs from $disk" >> "$LOG"
+	RDOOM_DATA_DISK=/dev/$disk RDOOM_DATA_LABEL=HUBDATA RDOOM_DATA_MNT=$MNT RDOOM_DATA_LOG=$LOG \
+		rdoom-data
+fi
 exec >> "$LOG" 2>&1
 
 grep -q " $MNT " /proc/mounts || { echo "no data drive"; exit 0; }

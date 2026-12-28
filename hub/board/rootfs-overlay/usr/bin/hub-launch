@@ -112,6 +112,13 @@ while true; do
 		last=$choice
 		play "$choice"
 		;;
+	usb|ssd)
+		log "setup: $choice"
+		rm -f "$CHOICE"
+		HUB_CHOICE=$CHOICE HUB_NOW=$NOW /usr/bin/hub-setup "$choice" 2>> /tmp/hub-setup.log
+		log "setup: ended, status $?"
+		[ "$(cat "$CHOICE" 2>/dev/null)" = off ] && shut_down
+		;;
 	off)
 		shut_down
 		;;

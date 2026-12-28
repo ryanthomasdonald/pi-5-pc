@@ -1,5 +1,6 @@
 /* machine.c - see machine.h. */
 #include "machine.h"
+#include "disks.h"
 
 #include <arpa/inet.h>
 #include <glob.h>
@@ -7,6 +8,7 @@
 #include <net/if.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -88,6 +90,13 @@ static void address(char *out, size_t n)
     freeifaddrs(all);
 }
 
+/* Something is mounted there: it isn't the same disk as the folder it is in. */
+static int mounted(const char *path)
+{
+    struct stat here, root;
+    return stat(path, &here) == 0 && stat("/", &root) == 0 && here.st_dev != root.st_dev;
+}
+
 void machine_read(hub_state *s)
 {
     static sensor cpu = { "/sys/class/thermal/thermal_zone0/temp", "" },
@@ -95,6 +104,9 @@ void machine_read(hub_state *s)
                   ssd = { "/sys/class/nvme/nvme0/hwmon*/temp1_input", "" };
     static time_t asked;
     static int ssd_temp = -1;
+    static char disk[32];
+    if (!disk[0])
+        disk_find(DISK_ROOT, disk);
     struct statvfs v;
     time_t t = time(NULL);
 
@@ -102,17 +114,15 @@ void machine_read(hub_state *s)
     s->fan_rpm = (int)value(&fan);
     s->cpu_load = load();
     s->ssd_size_gb = 0;
-    if (access("/sys/class/nvme/nvme0", F_OK) == 0) {
-        /* (the drive itself is asked for this: not every second) */
-        if (t < asked || t - asked >= 10) {
-            asked = t;
-            ssd_temp = degrees(&ssd);
-        }
-        if (statvfs("/data", &v) == 0) {
-            s->ssd_size_gb = (int)(v.f_blocks * (unsigned long long)v.f_frsize / 1000000000);
-            s->ssd_used_gb = (int)((v.f_blocks - v.f_bfree) * (unsigned long long)v.f_frsize /
-                                   1000000000);
-        }
+    s->on_ssd = !strncmp(disk, "nvme", 4);
+    /* (the drive itself is asked for this: not every second) */
+    if (s->on_ssd && (t < asked || t - asked >= 10)) {
+        asked = t;
+        ssd_temp = degrees(&ssd);
+    }
+    if (mounted("/data") && statvfs("/data", &v) == 0) {
+        s->ssd_size_gb = (int)(v.f_blocks * (unsigned long long)v.f_frsize / 1000000000);
+        s->ssd_used_gb = (int)((v.f_blocks - v.f_bfree) * (unsigned long long)v.f_frsize / 1000000000);
     }
     s->ssd_temp = ssd_temp;
     address(s->ip, sizeof(s->ip));

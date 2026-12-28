@@ -29,7 +29,7 @@ static void on_signal(int n) { (void)n; stop = 1; }
 
 static const hub_state EXAMPLE = {
     .clock = "21:47", .ip = "192.168.1.50", .cpu_temp = 48, .cpu_load = 31, .fan_rpm = 2130,
-    .ssd_temp = 41, .ssd_used_gb = 38, .ssd_size_gb = 500, .selected = "HALF-LIFE", .games = 3,
+    .ssd_temp = 41, .ssd_used_gb = 38, .ssd_size_gb = 984, .on_ssd = 1, .percent = 43, .selected = "HALF-LIFE", .games = 3,
 };
 
 /* What each game's page would show in play. */

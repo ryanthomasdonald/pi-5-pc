@@ -1,0 +1,62 @@
+#!/bin/sh
+# hub-usb look|run|done - games from a USB stick, for hub-setup (which shows what this says:
+# see hub/setup/setup.c). The stick is only read.
+. /usr/share/hub/disks.sh
+DATA=/data
+STICK=/tmp/usb
+exec 2>> /tmp/hub-setup.log
+
+let_go() { while umount "$STICK" 2>/dev/null; do :; done; }
+
+# The first partition (or whole stick) with something on it that can be read.
+get_hold() {
+	mkdir -p "$STICK"
+	for d in $(stick_disks); do
+		for p in /dev/"$d"[0-9]* /dev/"$d"; do
+			[ -b "$p" ] || continue
+			for t in vfat exfat ntfs3 hfsplus ext4; do
+				modprobe -q "$t"
+				# (utf8: file names with letters that ASCII doesn't have)
+				case $t in
+				vfat|exfat|ntfs3) o=ro,iocharset=utf8 ;;
+				*) o=ro ;;
+				esac
+				mount -t "$t" -o "$o" "$p" "$STICK" 2>/dev/null || continue
+				# (a Mac's sticks have a small, nearly empty partition first)
+				[ -n "$(ls "$STICK")" ] && [ ! -d "$STICK/EFI" ] && return 0
+				umount "$STICK"
+			done
+		done
+	done
+	return 1
+}
+
+case $1 in
+look)
+	let_go
+	modprobe -q nls_utf8
+	if ! grep -q " $DATA " /proc/mounts; then
+		echo "fail THE HUB HAS NO DRIVE FOR GAMES"
+	elif get_hold; then
+		hub-copy look stick "$STICK" "$DATA"
+	else
+		echo "fail THE STICK CAN'T BE READ. (FORMAT IT AS FAT32 OR EXFAT.)"
+	fi
+	;;
+run)
+	mount -o remount,rw "$DATA" || { echo "fail THE GAMES' DRIVE CAN'T BE WRITTEN TO"; exit 0; }
+	hub-copy run stick "$STICK" "$DATA" && {
+		echo "line "
+		echo "line YOU CAN TAKE THE STICK OUT."
+		echo "say BACK TO THE MENU"
+	}
+	sync
+	mount -o remount,ro "$DATA"
+	let_go
+	;;
+done)
+	let_go
+	mount -o remount,ro "$DATA"
+	;;
+esac
+exit 0

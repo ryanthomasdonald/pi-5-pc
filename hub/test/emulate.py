@@ -14,14 +14,17 @@ STEPS, separated by ";":
                       lights get (red, green, blue, unused; four times)
     power             a short press of the case's power button
     off               pull the power
-    boot              and put it back
+    boot              and put it back: from the SD card
+    boot ssd          the same without an SD card, from the SSD
+    plug, unplug      the USB stick (--usb)
 
 It is a Raspberry Pi 5's processor in a made-up computer: the system, the menu and the games
 are the real ones, drawing through a real display driver, but it is much slower than a Pi,
 and nothing here says anything about speed, the HDMI output or the case's hardware.
 The case's front screen and lights are files here, which the real program writes as well.
 Options: --image, --kernel, --size 1920x1080 (the screen), --card FILE (used again, and kept),
---set "NAME=value ..." (settings for the hub's programs, as in hub.env).
+--set "NAME=value ..." (settings for the hub's programs, as in hub.env), --ssd FILE (an SSD:
+made, 8 GB, if it isn't there), --usb FILE (a USB stick's contents, for "plug").
 """
 import argparse, base64, gzip, os, pathlib, re, shutil, socket, struct, subprocess, sys, time
 
@@ -35,6 +38,8 @@ a.add_argument("--kernel", type=pathlib.Path, default=out_default / "test-kernel
 a.add_argument("--size", default="1920x1080")
 a.add_argument("--card", type=pathlib.Path)
 a.add_argument("--set", default="")
+a.add_argument("--ssd", type=pathlib.Path)
+a.add_argument("--usb", type=pathlib.Path)
 a = a.parse_args()
 a.output.mkdir(parents=True, exist_ok=True)
 
@@ -53,27 +58,46 @@ if not (a.card and card.exists()):
         "\ntty1::", "\n::sysinit:/bin/touch /tmp/lights\ntty1::", 1))
     subprocess.run([*debugfs, "-f", "-"], check=True, capture_output=True, text=True,
                    input=f"rm /etc/inittab\nwrite {a.output}/inittab /etc/inittab\n")
+if a.ssd and not a.ssd.exists():
+    with open(a.ssd, "wb") as f:
+        f.truncate(8 << 30)
 width, height = a.size.split("x")
+
+
+def start_from(disk):
+    """What cmdline.txt on this disk's first partition says is the root filesystem: the Pi's
+    firmware reads that too."""
+    with open(disk, "rb") as f:
+        first = struct.unpack("<I", f.read(512)[446 + 8:][:4])[0] * 512
+    said = subprocess.run([out_default / "host/bin/mtype", "-i", f"{disk}@@{first}", "::/cmdline.txt"],
+                          check=True, capture_output=True, text=True,
+                          env={**os.environ, "MTOOLS_SKIP_CHECK": "1"}).stdout
+    return re.search(r"root=\S+", said)[0]
 serial_log = open(a.output / "serial.txt", "wb")
 
 
 class Machine:
-    def __init__(self):
+    def __init__(self, ssd=False):
         self.said = b""
         self.seen = 0
         self.shell = False
         sockets = [a.output / "monitor", a.output / "serial"]
         for s in sockets:
             s.unlink(missing_ok=True)
+        disks = [] if ssd else [
+            "-drive", f"if=none,id=card,format=raw,file={card}",
+            "-device", "sdhci-pci", "-device", "sd-card,drive=card"]
+        if a.ssd:
+            disks += ["-drive", f"if=none,id=ssd,format=raw,file={a.ssd}",
+                      "-device", "nvme,serial=1,drive=ssd"]
         self.qemu = subprocess.Popen([
             "qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a76", "-smp", "4", "-m", "2G",
             "-kernel", a.kernel, "-append",
-            "root=/dev/mmcblk0p2 rootwait ro console=ttyAMA0,115200 vt.global_cursor_default=0 "
+            f"{start_from(a.ssd if ssd else card)} rootwait ro console=ttyAMA0,115200 vt.global_cursor_default=0 "
             "consoleblank=0 loglevel=1 usbhid.mousepoll=1 usbhid.kbpoll=1 "
             # (init and all it starts get these as their environment)
             f"HUB_SCREEN_FILE=/tmp/front.pgm HUB_LEDS=/tmp/lights {a.set}",
-            "-drive", f"if=none,id=card,format=raw,file={card}",
-            "-device", "sdhci-pci", "-device", "sd-card,drive=card",
+            *disks,
             "-device", f"virtio-gpu-pci,xres={width},yres={height}", "-display", "none",
             "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-mouse",
             "-audiodev", f"wav,id=snd,path={a.output}/sound.wav", "-device", "usb-audio,audiodev=snd",
@@ -136,7 +160,7 @@ class Machine:
 
 
 m, failed = Machine(), 0
-for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|sh|shot|front|power|off|boot)\b|\s*$)", a.steps))):
+for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|sh|shot|front|power|off|boot|plug|unplug)\b|\s*$)", a.steps))):
     what, _, rest = step.partition(" ")
     if what == "wait":
         m.listen(float(rest))
@@ -171,7 +195,14 @@ for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key
         m.qemu.kill()
         m.qemu.wait()
     elif what == "boot":
-        m = Machine()
+        m = Machine(ssd=rest == "ssd")
+    elif what == "plug":
+        m.tell(f"drive_add 0 if=none,id=stick,format=raw,file={a.usb}")
+        m.tell("device_add usb-storage,id=stick,drive=stick,removable=on")
+        m.listen(2)
+    elif what == "unplug":
+        m.tell("device_del stick")
+        m.listen(2)
     else:
         sys.exit(f"what is \"{step}\"?")
 m.listen(0.5)

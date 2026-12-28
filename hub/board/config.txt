@@ -22,6 +22,9 @@ dtoverlay=vc4-kms-v3d
 dtoverlay=disable-bt
 dtoverlay=disable-wifi
 
+# The M.2 slot (or any other SSD on the PCIe connector), at the speed the Pi 5 is made for.
+dtparam=pciex1
+
 # The Pironman 5 case (docs/HUB.md). Without it these do nothing: they only claim GPIO 2, 3
 # (the front screen, I2C), 6 (its two fans, on or off) and 10 (its four lights).
 dtparam=i2c_arm=on,i2c_arm_baudrate=400000

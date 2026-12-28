@@ -9,11 +9,14 @@ typedef struct {
     /* the machine; negative or empty: not known, and left out */
     char clock[8], ip[24];
     int cpu_temp, cpu_load, fan_rpm;
-    int ssd_temp, ssd_used_gb, ssd_size_gb;
+    int ssd_temp, ssd_used_gb, ssd_size_gb; /* where the games are: */
+    int on_ssd;                             /* ...an SSD, or a card */
     /* the menu */
     char selected[24];
     int missing;                /* ...and its files aren't there */
+    int not_a_game;             /* ...or it is something else in the menu */
     int games;
+    int percent;                /* copying; -1: not known */
     /* the game being played */
     char map[24];
     int seconds, fps;

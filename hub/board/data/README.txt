@@ -16,6 +16,9 @@ hub.env has the settings of the case: its front screen, lights and clock.
 rquake.env and rhl.env are Quake's and Half-Life's settings, explained in the files.
 DOOM has its own in its menu, under Options.
 
-This drive is the rest of the SD card, made the first time the hub started. Writing a
-newer hub onto the same card leaves it as it is. (Raspberry Pi Imager on Linux can erase
+Instead of putting this drive in a computer, you can put the games on a USB stick: with it
+plugged in, the hub's menu copies them ("Copy games from USB").
+
+This drive is the rest of the SD card or SSD, made the first time the hub started. Writing
+a newer hub onto the same card leaves it as it is. (Raspberry Pi Imager on Linux can erase
 the whole card first: copy this drive off before, to be safe.)
