@@ -10,7 +10,7 @@ rsync -a --delete --exclude=/Image "${SRC%/}/" "${KERNEL}/src/"
 cd "${KERNEL}/src"
 scripts/config -e PCI_HOST_GENERIC -e MMC_SDHCI_PCI -e USB_XHCI_PCI -e VIRTIO_MENU -e VIRTIO \
 	-e VIRTIO_PCI -e DRM -e DRM_VIRTIO_GPU -e DRM_VIRTIO_GPU_KMS -e USB_HID -e HID_GENERIC \
-	-e SOUND -e SND -e SND_USB_AUDIO --set-str LOCALVERSION "$(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"/\1/p' .config)"
+	-e GPIO_PL061 -e SOUND -e SND -e SND_USB_AUDIO --set-str LOCALVERSION "$(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"/\1/p' .config)"
 make ARCH=arm64 CROSS_COMPILE="${OUT}/host/bin/aarch64-linux-" olddefconfig > /dev/null
 grep -E '^CONFIG_(PCI_HOST_GENERIC|MMC_SDHCI_PCI|DRM_VIRTIO_GPU|USB_XHCI_PCI)=y' .config
 make ARCH=arm64 CROSS_COMPILE="${OUT}/host/bin/aarch64-linux-" -j"$(nproc)" Image > "${KERNEL}/build.log" 2>&1 \

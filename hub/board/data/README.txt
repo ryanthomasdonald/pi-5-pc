@@ -12,6 +12,7 @@ HUBDATA: your games
 The folders are the same as on each game's own card: to move a game here with its
 settings and saved games, copy its folders over (DOOM's "rdoom" as well).
 
+hub.env has the settings of the case: its front screen, lights and clock.
 rquake.env and rhl.env are Quake's and Half-Life's settings, explained in the files.
 DOOM has its own in its menu, under Options.
 

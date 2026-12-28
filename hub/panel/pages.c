@@ -2,6 +2,7 @@
 #include "pages.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static void number(char out[16], int v, const char *unit)
 {
@@ -23,11 +24,37 @@ static void game_foot(frame *f, const hub_state *s, int x)
     }
 }
 
+/* While the game doesn't tell how it goes: its name, how long it has been played, and how
+ * the Pi keeps cool. Beside its picture, which ends at x. */
+static void playing(frame *f, const hub_state *s, int x, const char *name, const char *name2)
+{
+    char t[32];
+    int cx = (x + FW) / 2, sc = name2 ? 2 : 4, y = name2 ? 2 : 4;
+    while (sc > 1 && fr_text_width(sc, name) > FW - x)
+        sc--;
+    fr_text_centre(f, cx, y, sc, name);
+    if (name2)
+        fr_text_centre(f, cx, y + 13, sc, name2);
+    snprintf(t, sizeof(t), "%d:%02d", s->seconds / 3600, s->seconds / 60 % 60);
+    fr_text_centre(f, cx, 34, 2, t);
+    if (s->cpu_temp >= 0) {
+        snprintf(t, sizeof(t), "%d" DEG "C", s->cpu_temp);
+        fr_text(f, x, 59, 1, t, 1);
+    }
+    if (s->fan_rpm >= 0) {
+        snprintf(t, sizeof(t), "%d RPM", s->fan_rpm);
+        fr_text_right(f, FW, 59, 1, t);
+    }
+}
+
 static void home(frame *f, const hub_state *s)
 {
     char t[48];
-    fr_text_centre(f, 64, 14, 4, s->clock[0] ? s->clock : "--:--");
-    snprintf(t, sizeof(t), "%d GAMES READY", s->games);
+    if (s->clock[0])
+        fr_text_centre(f, 64, 14, 4, s->clock);
+    else
+        fr_text_centre(f, 64, 16, 3, "PI HUB");
+    snprintf(t, sizeof(t), "%d GAME%s READY", s->games, s->games == 1 ? "" : "S");
     fr_text_centre(f, 64, 44, 1, t);
     if (s->cpu_temp >= 0) {
         snprintf(t, sizeof(t), "%d" DEG "C", s->cpu_temp);
@@ -46,7 +73,7 @@ static void menu(frame *f, const hub_state *s)
         fr_fill(f, i, 35 - i, 1, 2 * i + 1, 1);
         fr_fill(f, FW - 1 - i, 35 - i, 1, 2 * i + 1, 1);
     }
-    fr_text_centre(f, 64, 57, 1, "ENTER TO PLAY");
+    fr_text_centre(f, 64, 57, 1, strcmp(s->selected, "SHUT DOWN") ? "ENTER TO PLAY" : "PRESS ENTER");
 }
 
 static void doom(frame *f, const hub_state *s)
@@ -57,6 +84,10 @@ static void doom(frame *f, const hub_state *s)
         fr_grey(f, 0, (FH - 2 * s->marine->h) / 2, s->marine->w, s->marine->h, 2,
                 s->marine->grey, s->marine->alpha);
         x = 2 * s->marine->w + 6;
+    }
+    if (s->health < 0) {
+        playing(f, s, x, "DOOM", NULL);
+        return;
     }
     fr_text(f, x, 0, 1, s->map, 1);
     number(t, s->health, "%");
@@ -73,6 +104,10 @@ static void doom(frame *f, const hub_state *s)
 static void quake(frame *f, const hub_state *s)
 {
     char t[24];
+    if (s->health < 0) {
+        playing(f, s, 0, "QUAKE", NULL);
+        return;
+    }
     fr_fill(f, 0, 0, FW, 9, 1);
     fr_text(f, 2, 2, 1, "QUAKE", 0);
     fr_text(f, FW - 2 - fr_text_width(1, s->map), 2, 1, s->map, 0);
@@ -106,6 +141,10 @@ static void half_life(frame *f, const hub_state *s)
     }
     fr_fill(f, 11, 9, 5, 3, 1);
     fr_fill(f, 24, 26, 5, 3, 1);
+    if (s->health < 0) {
+        playing(f, s, 44, "HALF-", "LIFE");
+        return;
+    }
     fr_text(f, 44, 0, 1, s->map, 1);
     fr_fill(f, 44, 15, 11, 3, 1); /* health: a cross */
     fr_fill(f, 48, 11, 3, 11, 1);
@@ -156,3 +195,11 @@ const page PAGES[] = {
     { "half-life", half_life }, { "machine", machine }, { "off", off },
 };
 const int NPAGES = sizeof(PAGES) / sizeof(PAGES[0]);
+
+const page *page_named(const char *name)
+{
+    for (int i = 0; i < NPAGES; i++)
+        if (!strcmp(PAGES[i].name, name))
+            return &PAGES[i];
+    return NULL;
+}

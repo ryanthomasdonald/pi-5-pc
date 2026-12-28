@@ -7,7 +7,7 @@
 ::sysinit:/bin/mkdir -p /dev/pts /dev/shm
 ::sysinit:/bin/mount -a
 ::sysinit:/usr/sbin/hub-data
-::sysinit:/bin/mkdir -p /run/lock/subsys
+::sysinit:/bin/mkdir -p /run/lock/subsys /run/hub
 null::sysinit:/bin/ln -sf /proc/self/fd /dev/fd
 null::sysinit:/bin/ln -sf /proc/self/fd/0 /dev/stdin
 null::sysinit:/bin/ln -sf /proc/self/fd/1 /dev/stdout
@@ -17,6 +17,9 @@ null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
 
 # The menu, and the games from there
 tty1::respawn:/usr/bin/hub-launch
+
+# The front of the case: screen, lights, power button
+null::respawn:/usr/bin/hub-panel-start
 
 # Debug serial console: the Pi 5's UART connector, between the HDMI ports
 # (not in a release image: post-build.sh)

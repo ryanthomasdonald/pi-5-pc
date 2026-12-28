@@ -14,6 +14,7 @@ typedef struct {
 } ssd1306;
 
 int ssd_open(ssd1306 *s, const char *bus, int address); /* 0, or -1 with errno */
+void ssd_close(ssd1306 *s);
 int ssd_init(ssd1306 *s, int upside_down);
 /* Sends the 8-pixel rows that changed. At 100 kHz a whole picture takes
  * about 95 ms, at 400 kHz (dtparam=i2c_arm_baudrate=400000) about 24. */

@@ -1,0 +1,4 @@
+config BR2_PACKAGE_HUB_PANEL
+	bool "hub-panel"
+	help
+	  The front of the Pironman 5 case: screen, lights, power button.

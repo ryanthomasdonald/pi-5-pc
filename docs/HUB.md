@@ -25,11 +25,11 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
 
 | Part | Wired to | How the hub drives it |
 |---|---|---|
-| Screen, 0.96", 128x64, white, SSD1306 | I2C bus 1, address 0x3C | `hub/oled`, through `/dev/i2c-1` |
-| 4 WS2812 lights | GPIO 10 (jumper J9, upper pins) | kernel: `dtoverlay=ws2812-pio,gpio=10,num_leds=4` |
+| Screen, 0.96", 128x64, white, SSD1306 | I2C bus 1, address 0x3C | `hub/panel`, through `/dev/i2c-1` |
+| 4 WS2812 lights | GPIO 10 (jumper J9, upper pins) | `hub/panel`, through the kernel's `/dev/leds0`: `dtoverlay=ws2812-pio,gpio=10,num_leds=4` |
 | 2 case fans, on or off only | GPIO 6, together (J9, lower pins) | kernel: `dtoverlay=gpio-fan,gpiopin=6,temp=60000` |
 | Cooler's fan, with speed control | the Pi's fan connector | kernel, by temperature; nothing to do |
-| Power button | the Pi's own (J2 pads) | an input device, `pwr_button` |
+| Power button | the Pi's own (J2 pads) | `hub/panel`: an input device, `pwr_button` |
 | Infrared receiver, 38 kHz | GPIO 13 (jumper J8) | kernel: `dtoverlay=gpio-ir,gpio_pin=13` |
 | M.2 slot, 2230 to 2280, PCIe 2.0 x1 | the Pi's PCIe connector | kernel, built in; `dtparam=pciex1` |
 | Clock battery holder, CR1220 or ML1220 | the Pi's clock connector | kernel |
@@ -51,16 +51,18 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
                         |         (the menu comes back when the game ends)
                         `-- hub-panel   always running: screen, lights, power button
                               ^
-              shared memory   |  game, map, health, ammo, FPS
-              written by the menu, and later by the games
+              /run/hub/now    |  "menu quake", "quake", "off"
+              written by the menu and hub-launch; later, how the game goes
 ```
 
 * **One program has the TV at a time.** Raspberry DOOM's menu and game already take turns
   like this.
 * **The panel is a process of its own**, so a game that crashes can't take the power button
   with it.
-* **Power button**: a short press turns the page, holding it for 2 s ends the game properly
-  (SIGTERM), then shuts down. Holding it for 5 s or more cuts the power: that is the Pi itself.
+* **Power button**: a short press turns the page of the front screen (or lights it, when it is
+  dark). Held for 2 s, it tells the game to end the way its own menu would, and when that is done
+  the hub shuts down; after 10 s it does so anyway. Held for 5 s or more it cuts the power: that is
+  the Pi itself. All this works on a Pi without the case, too.
 
 ### Nothing between a game and the hardware
 
@@ -72,10 +74,11 @@ the sound (ALSA) itself, on the same kernel. The hub starts it, and waits for it
   memory first, as Raspberry DOOM's does.
 * **The panel is all that is added.** All three games use every core, so it must not get in
   their way: it runs at idle priority (`SCHED_IDLE`, as DOOM's own background work does) and wakes
-  once a second. Drawing a page takes 0.04 ms at most on a PC, so well under 1 ms on a Pi; sending
-  what changed takes up to 19 ms, nearly all of it spent asleep while the I2C controller works.
-* **Games report through shared memory**: storing a few numbers, no files and no system calls in
-  a frame.
+  about once a second. The lights hold still, so they need nothing. On a PC that is 0.4 ms of one
+  core each second; sending what changed on the screen takes up to 19 ms more, nearly all of it
+  spent asleep while the I2C controller works. **To check** on the Pi.
+* **Games will report through shared memory** (stage 3): storing a few numbers, no files and no
+  system calls in a frame.
 * **What isn't needed is off while playing**: copying from USB sticks, a file share, the infrared
   receiver.
 
@@ -89,7 +92,7 @@ with it stopped, and against the game's own image (`timedemo` with vsync off; Ha
 hub/build.sh                       builds the image
 hub/external.*, configs/, board/   the Buildroot tree: kernel, boot files, image
 hub/menu/                          the menu on the TV
-hub/oled/                          the front screen (not in the image yet)
+hub/panel/                         the front of the case: screen, lights, power button
 hub/patches/                       the hub's changes to the games
 hub/test/                          boots the image in an emulator
 games/doom, quake, half-life       the games' repositories, as submodules
@@ -167,37 +170,58 @@ system, and the rest for games and saves (HUBDATA, FAT32, from 1 GiB on).
 * The data partition can be ext4, which survives power cuts by itself. But upper and lower case
   are different there, unlike on FAT: **to check** with a `valve` folder and with WADs.
 
-**Starting from the SSD** needs a setting in the Pi itself, once: Raspberry Pi Imager >
-Misc utility images > Bootloader > NVMe/USB Boot, on a spare card. SunFounder's guide stops there.
-Raspberry Pi's says that adapters that aren't "HAT+" also need `PCIE_PROBE=1`: **to check**.
-At the same time, `POWER_OFF_ON_HALT=1`: without it the front screen and the case fans stay on
-after shutting down.
+**Starting from the SSD** needs settings in the Pi itself, once: see "When the parts are here".
+SunFounder's guide only sets the order (with Raspberry Pi Imager); Raspberry Pi's says that adapters
+that aren't "HAT+" also need `PCIE_PROBE=1`: **to check** whether this one does.
 
-**Which SSD**: SunFounder lists some as unstable, mainly those with Phison E21 and E27T
-controllers, and the WD SN740. On their list of ones that work: Samsung 970 EVO Plus and 980,
-Kingston NV2, WD SN550, and Raspberry Pi's own. PCIe 2.0 x1 is about 500 MB/s, so a fast one is wasted.
+**The SSD**: a Samsung 980, 1 TB. SunFounder has that model and size on its list of ones that work.
+PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
 
-## The front screen
+## The front of the case
 
-`hub/oled` draws the pages and drives the screen. It needs no libraries, and draws to picture
-files on a PC. **Checked** against a pretend SSD1306 (`make test`); **to check** on the real one.
+`hub/panel` is one program for screen, lights and power button. Each part may be missing. Its
+settings are in `hub.env` on HUBDATA, explained there: brightness, upside down, when it goes dark,
+the lights' strength, the time zone. `/tmp/hub-panel.log` says which parts it found.
+
+* **In the menu** the screen shows the game that is lit, and after a while the time; the lights
+  breathe in the game's colour. **In a game**: its page (name and time played for now), and the lights
+  hold still. The other pages are the Pi's temperatures, fan and SSD, and the clock.
+* The font is Raspberry DOOM's "Bespoke 5x5". The marine's face comes from the WAD, and will get worse
+  with his health (stage 3).
+* **Such screens burn in**: it is dimmed after a minute without a change, and dark after ten in
+  the menu.
+* **The clock**: a development image sets it from the internet, once. The Pi keeps it as long as it
+  has power, or a battery in the case's holder.
+* **Fans**: the kernel's, in `config.txt` on HUBBOOT. The case fans start at 60 degrees and stop at 50.
 
 ```bash
-cd hub/oled
+cd hub/panel
 make test
-mkdir -p /tmp/pages && build/hub-oled preview /tmp/pages path/to/doom1.wad
+mkdir -p /tmp/pages && build/hub-panel preview /tmp/pages ../../games/doom/WADs/doom1.wad
 ```
 
-`build/hub-oled demo path/to/doom1.wad` shows them on the case, on Raspberry Pi OS too
-(as root, with `dtparam=i2c_arm=on` and `modprobe i2c-dev`, and SunFounder's service stopped).
+`hub-panel demo` shows every page on the real screen, with example numbers (`killall hub-panel`
+does not help: it is started again; put `HUB_SCREEN=0` in `hub.env` first).
 
-* The font is Raspberry DOOM's "Bespoke 5x5". The marine's face comes from the player's own WAD,
-  and gets worse with his health.
-* What a page can show depends on who tells it: title, time played, temperatures and fan need
-  nothing from the games; FPS a few lines in `src/platform`; health, ammo and map a few lines
-  in each engine.
-* Such screens burn in: it should dim after a while, move by a pixel now and then, and go dark
-  when the menu has been left alone.
+### When the parts are here
+
+1. **Once, before anything else**: start the Pi with Raspberry Pi OS from a spare card, and in
+   `sudo rpi-eeprom-config --edit` set
+
+   ```
+   BOOT_ORDER=0xf461
+   PCIE_PROBE=1
+   POWER_OFF_ON_HALT=1
+   ```
+
+   The card first, then the SSD, then USB; look for an SSD on an adapter that doesn't announce itself; and
+   turn everything off after shutting down (else the case fans can stay on).
+2. **Try the hub's card on the bare Pi**, before it goes into the case: menu, picture, sound, mouse.
+   The power button on the board works already.
+3. **In the case**, check the jumpers: J9 has two, for the lights (upper pins) and the fans (lower).
+   J8, the infrared receiver, can stay as it is.
+4. Then look at `/tmp/hub-panel.log`: "screen yes, lights yes, button yes".
+5. The battery holder takes a CR1220 or an ML1220. With a CR1220, never turn charging on.
 
 ## Stages
 

@@ -11,6 +11,7 @@
  *   HUB_CHOICE    where to write the choice: doom, quake, half-life or off
  *                 (default /tmp/hub-choice)
  *   HUB_LAST      what was played last: the cursor starts there
+ *   HUB_NOW       a file for the case's front (hub-panel): "menu" and what is lit
  *   HUB_REDRAW=1  draw every frame, changed or not (tests)
  * and the hardware layer's own (RHL_ROTATE, RHL_MODE...).
  * Exit status: 0 = something was chosen, 1 = not (no display, or told to stop).
@@ -206,6 +207,17 @@ static int write_choice(const char *id)
     return 0;
 }
 
+/* What is lit, for the front of the case. */
+static void tell(const char *id)
+{
+    const char *path = setting("HUB_NOW", NULL);
+    FILE *f = path ? fopen(path, "w") : NULL;
+    if (!f)
+        return;
+    fprintf(f, "menu %s\n", id);
+    fclose(f);
+}
+
 /* A picture of about 540 to 600 lines, an exact number of times smaller than the screen. */
 static int open_screen(void)
 {
@@ -253,6 +265,7 @@ int main(void)
         return 1;
     }
     ri_init();
+    tell(items[at].id);
 
     double start = now(), before = start, leaving = 0, refused = -NOPE_S;
     int chosen = 0, changed = 1;
@@ -273,6 +286,8 @@ int main(void)
             if (chosen || (!step && !enter))
                 continue;
             at = (at + step + NITEMS) % NITEMS;
+            if (step)
+                tell(items[at].id);
             changed = 1;
             if (enter && (at == OFF || items[at].note.ready)) {
                 chosen = write_choice(items[at].id) == 0;

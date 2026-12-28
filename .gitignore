@@ -27,7 +27,8 @@ Temporary Items
 .apdisk 
 
 # The hub (docs/HUB.md)
-hub/oled/build/
+hub/panel/build/
 hub/menu/build-*/
 /.buildroot/
 /output-hub*/
+__pycache__/

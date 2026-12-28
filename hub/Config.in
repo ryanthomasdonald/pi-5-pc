@@ -1,3 +1,4 @@
 menu "Game hub"
 source "$BR2_EXTERNAL_PI_HUB_PATH/package/hub-menu/Config.in"
+source "$BR2_EXTERNAL_PI_HUB_PATH/package/hub-panel/Config.in"
 endmenu

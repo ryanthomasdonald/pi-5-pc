@@ -10,15 +10,20 @@ STEPS, separated by ";":
     key K [N]         press a key (QEMU's names: up, down, ret, esc, y...), N times
     sh COMMAND        run it on the serial console, as root (development image)
     shot NAME         a picture of the screen: OUTPUT/NAME.ppm
+    front NAME        a picture of the case's front screen: OUTPUT/NAME.pgm, and what the four
+                      lights get (red, green, blue, unused; four times)
+    power             a short press of the case's power button
     off               pull the power
     boot              and put it back
 
 It is a Raspberry Pi 5's processor in a made-up computer: the system, the menu and the games
 are the real ones, drawing through a real display driver, but it is much slower than a Pi,
 and nothing here says anything about speed, the HDMI output or the case's hardware.
-Options: --image, --kernel, --size 1920x1080 (the screen), --card FILE (used again, and kept).
+The case's front screen and lights are files here, which the real program writes as well.
+Options: --image, --kernel, --size 1920x1080 (the screen), --card FILE (used again, and kept),
+--set "NAME=value ..." (settings for the hub's programs, as in hub.env).
 """
-import argparse, os, pathlib, re, shutil, socket, struct, subprocess, sys, time
+import argparse, base64, gzip, os, pathlib, re, shutil, socket, struct, subprocess, sys, time
 
 root = pathlib.Path(__file__).resolve().parents[2]
 out_default = pathlib.Path(os.environ.get("HUB_OUTPUT", root / "output-hub"))
@@ -29,6 +34,7 @@ a.add_argument("--image", type=pathlib.Path, default=out_default / "images/sdcar
 a.add_argument("--kernel", type=pathlib.Path, default=out_default / "test-kernel/Image")
 a.add_argument("--size", default="1920x1080")
 a.add_argument("--card", type=pathlib.Path)
+a.add_argument("--set", default="")
 a = a.parse_args()
 a.output.mkdir(parents=True, exist_ok=True)
 
@@ -60,7 +66,9 @@ class Machine:
             "qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a76", "-smp", "4", "-m", "2G",
             "-kernel", a.kernel, "-append",
             "root=/dev/mmcblk0p2 rootwait ro console=ttyAMA0,115200 vt.global_cursor_default=0 "
-            "consoleblank=0 loglevel=4 usbhid.mousepoll=1 usbhid.kbpoll=1",
+            "consoleblank=0 loglevel=4 usbhid.mousepoll=1 usbhid.kbpoll=1 "
+            # (init and all it starts get these as their environment)
+            f"HUB_SCREEN_FILE=/tmp/front.pgm HUB_LEDS=/tmp/lights {a.set}",
             "-drive", f"if=none,id=card,format=raw,file={card}",
             "-device", "sdhci-pci", "-device", "sd-card,drive=card",
             "-device", f"virtio-gpu-pci,xres={width},yres={height}", "-display", "none",
@@ -117,12 +125,15 @@ class Machine:
             self.until("# ", 20)
         self.serial.sendall(command.encode() + b"; echo END-$?-\n")
         self.until("; echo END-", 10)
+        start = self.seen
         self.until("END-", 60)
+        said = self.said[start:self.seen]
         self.until("# ", 10)
+        return said.decode(errors="replace").replace("\r", "")
 
 
 m, failed = Machine(), 0
-for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|sh|shot|off|boot)\b|\s*$)", a.steps))):
+for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|sh|shot|front|power|off|boot)\b|\s*$)", a.steps))):
     what, _, rest = step.partition(" ")
     if what == "wait":
         m.listen(float(rest))
@@ -140,6 +151,19 @@ for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key
         m.run(rest)
     elif what == "shot":
         m.tell(f"screendump {a.output}/{rest}.ppm")
+        m.listen(0.5)
+    elif what == "front":
+        said = m.run("gzip -c /tmp/front.pgm | base64; echo =====; od -An -tu1 /tmp/lights")
+        picture, _, lights = said.partition("=====")
+        try:
+            picture = picture[picture.index("H4sI"):]
+            (a.output / f"{rest}.pgm").write_bytes(gzip.decompress(base64.b64decode(picture)))
+        except (ValueError, OSError) as e:
+            print(f"front {rest}: no picture ({e})")
+            failed = 1
+        print(f"front {rest}: lights", " ".join(lights.replace("END-", "").split()))
+    elif what == "power":
+        m.tell("system_powerdown")
         m.listen(0.5)
     elif what == "off":
         m.qemu.kill()

@@ -16,7 +16,7 @@ typedef struct {
     /* the game being played */
     char map[24];
     int seconds, fps;
-    int health, armour, ammo, cd_track;
+    int health, armour, ammo, cd_track; /* health < 0: the game doesn't tell (yet) */
     const face *marine; /* may be NULL */
 } hub_state;
 
@@ -27,5 +27,6 @@ typedef struct {
 
 extern const page PAGES[];
 extern const int NPAGES;
+const page *page_named(const char *name);
 
 #endif

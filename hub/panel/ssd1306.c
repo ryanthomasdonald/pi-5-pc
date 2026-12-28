@@ -39,6 +39,13 @@ int ssd_open(ssd1306 *s, const char *bus, int address)
     return 0;
 }
 
+void ssd_close(ssd1306 *s)
+{
+    if (s->send == i2c_send)
+        close((int)(intptr_t)s->ctx);
+    memset(s, 0, sizeof(*s));
+}
+
 /* The first byte of a message says what follows: 0x00 commands, 0x40 pixels. */
 static int commands(ssd1306 *s, const uint8_t *c, size_t n)
 {

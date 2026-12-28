@@ -1,0 +1,21 @@
+#!/bin/sh
+# hub-panel-start - started by init: the front of the case, with the settings in hub.env on
+# HUBDATA. What it says is in /tmp/hub-panel.log.
+exec > /tmp/hub-panel.log 2>&1 < /dev/null
+
+# Settings files are shell code: one with a syntax error would stop this shell. (Editors on
+# Windows add a carriage return to each line: drop them.)
+if [ -r /data/hub.env ]; then
+	tr -d '\r' < /data/hub.env > /tmp/hub.env
+	if sh -n /tmp/hub.env; then
+		set -a
+		. /tmp/hub.env
+		set +a
+	else
+		echo "hub.env has a syntax error: ignored"
+	fi
+fi
+[ -n "$HUB_TZ" ] && export TZ="$HUB_TZ"
+
+modprobe -q i2c-dev
+exec /usr/bin/hub-panel

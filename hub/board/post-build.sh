@@ -42,8 +42,8 @@ cp "${GAMES}/doom/WADs/doom1.wad" "${GAMES}/doom/SoundFonts/TimGM6mb.sf2" \
 	"${GAMES}/doom/SoundFonts/COPYING.TimGM6mb" "$(common doom)/bootfs/rdoom.env" "${SHARE}/doom/"
 grep '^[A-Z]' "${GAMES}/doom/buildroot/board/pi5/rdoom.env" | set_in "${SHARE}/doom/rdoom.env"
 
-# What hub-data puts on a new data drive: a README, and the other games' settings
-cp "${HUB}/board/data/README.txt" "$(common quake)/bootfs/rquake.env" \
+# What hub-data puts on a new data drive: a README, the hub's settings and the games'
+cp "${HUB}/board/data/README.txt" "${HUB}/board/data/hub.env" "$(common quake)/bootfs/rquake.env" \
 	"$(common half-life)/bootfs/rhl.env" "${SHARE}/data/"
 echo 'RQUAKE_AUDIO_CARD=auto' | set_in "${SHARE}/data/rquake.env"	# (the Pi 5 has no jack)
 grep '^[A-Z]' "${GAMES}/half-life/buildroot/board/pi5/rhl.env" | set_in "${SHARE}/data/rhl.env"

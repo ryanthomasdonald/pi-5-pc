@@ -10,7 +10,7 @@ PLATFORM ?= ../../games/half-life/src/platform
 COMMON ?= ../common
 BUILD ?= build-$(VIDEO)
 
-SRCS := menu.c games.c $(PLATFORM)/scale.c $(PLATFORM)/present_queue.c $(PLATFORM)/video_$(VIDEO).c
+SRCS := menu.c $(COMMON)/games.c $(PLATFORM)/scale.c $(PLATFORM)/present_queue.c $(PLATFORM)/video_$(VIDEO).c
 ifeq ($(VIDEO),drm)
 SRCS += $(PLATFORM)/input_evdev.c $(PLATFORM)/motion.c
 override CFLAGS += $(shell $(PKG_CONFIG) --cflags libdrm)

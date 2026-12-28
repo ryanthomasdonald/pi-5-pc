@@ -22,6 +22,14 @@ dtoverlay=vc4-kms-v3d
 dtoverlay=disable-bt
 dtoverlay=disable-wifi
 
+# The Pironman 5 case (docs/HUB.md). Without it these do nothing: they only claim GPIO 2, 3
+# (the front screen, I2C), 6 (its two fans, on or off) and 10 (its four lights).
+dtparam=i2c_arm=on,i2c_arm_baudrate=400000
+dtoverlay=ws2812-pio,gpio=10,num_leds=4
+# The case fans start at this temperature (60000: 60 degrees C) and stop 10 degrees below.
+# The cooler's own fan is the Pi's: from 50 degrees, faster as it gets warmer.
+dtoverlay=gpio-fan,gpiopin=6,temp=60000
+
 # Raspberry Pi Touch Display 2, 10.1" (Ilitek ILI79600, 1200x1920 portrait,
 # 4-lane DSI) instead of an HDMI monitor: uncomment the two lines below.
 # The panel is natively portrait; the menu and the games rotate in software while

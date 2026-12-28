@@ -9,11 +9,16 @@
 #                      /data by itself
 # (mount --bind: the same files under a second name, nothing in between.)
 #
+# What goes on is in /run/hub/now, for the front of the case (hub-panel). And the case's
+# power button, held down, makes /run/hub/off and ends the game: then this shuts down.
+#
 # What happened is in /tmp/hub.log, /tmp/hub-menu.log and the games' own logs.
 
 DATA=/data
 CHOICE=/tmp/hub-choice
 LOG=/tmp/hub.log
+NOW=/run/hub/now
+OFF=/run/hub/off
 
 export RDOOM_HUB=1		# (DOOM's menu gets a Quit)
 # The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (A game's own
@@ -66,6 +71,7 @@ play() {	# play GAME
 	half-life)	run=/usr/bin/rhl-launch ;;
 	esac
 	log "$1: starting"
+	echo "$1" > "$NOW"
 	if ! mount --bind "$from" /boot 2>> "$LOG"; then
 		log "$1: can't mount $from"
 		return
@@ -76,6 +82,14 @@ play() {	# play GAME
 	wait $session
 	log "$1: ended, status $?"
 	tidy $session
+}
+
+shut_down() {
+	log "shutting down"
+	echo off > "$NOW"
+	blank
+	poweroff
+	sleep 60
 }
 
 # The display's driver may still be loading.
@@ -89,9 +103,10 @@ log "started ($(cat /etc/hub-version 2>/dev/null))"
 
 last=
 while true; do
+	[ -e "$OFF" ] && shut_down
 	rm -f "$CHOICE"
 	blank
-	HUB_CHOICE=$CHOICE HUB_LAST=$last /usr/bin/hub-menu > /tmp/hub-menu.log 2>&1
+	HUB_CHOICE=$CHOICE HUB_LAST=$last HUB_NOW=$NOW /usr/bin/hub-menu > /tmp/hub-menu.log 2>&1
 	status=$?
 	choice=$(cat "$CHOICE" 2>/dev/null)
 	case $choice in
@@ -100,12 +115,10 @@ while true; do
 		play "$choice"
 		;;
 	off)
-		log "shutting down"
-		blank
-		poweroff
-		sleep 60
+		shut_down
 		;;
 	*)
+		[ -e "$OFF" ] && continue	# (the button: the menu was told to end)
 		log "the menu failed (status $status)"
 		{
 			printf '\033[2J\033[H\n    THE MENU COULD NOT START:\n\n'

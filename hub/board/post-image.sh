@@ -9,6 +9,10 @@ set -euo pipefail
 
 GENIMAGE_CFG="${BINARIES_DIR}/genimage.cfg"
 GENIMAGE_TMP="${BUILD_DIR}/genimage.tmp"
+BOARD="$(cd "$(dirname "$0")" && pwd)"
+
+# (Buildroot's rpi-firmware package copies these once, and not again when they change)
+cp "${BOARD}/config.txt" "${BOARD}/cmdline.txt" "${BINARIES_DIR}/rpi-firmware/"
 
 {
 	printf 'image boot.vfat {\n\tvfat {\n\t\tlabel = "HUBBOOT"\n\t\tfiles = {\n'

@@ -1,63 +1,30 @@
-/* hub-oled - the front screen of the case.
+/* hub-panel - the front of the case: screen, lights, power button.
  *
- *   hub-oled preview DIR [WAD]   every page as a picture (.pgm) in DIR: no Pi needed
- *   hub-oled demo [WAD]          every page on the real screen, 4 s each, until Ctrl-C
- *   hub-oled test                checks the driver against a pretend SSD1306
+ *   hub-panel                    runs them (panel.c)
+ *   hub-panel preview DIR [WAD]  every page as a picture (.pgm) in DIR: no Pi needed
+ *   hub-panel demo [WAD]         every page on the real screen, 4 s each, until Ctrl-C
+ *                                (with hub-panel stopped)
+ *   hub-panel test               checks the parts against pretend ones
  *
- * The machine page shows this machine; the games' numbers are examples until the
- * games report theirs (docs/HUB.md). WAD: any DOOM WAD, for the face.
- * HUB_OLED_BUS (/dev/i2c-1) and HUB_OLED_FLIP=1 (upside down) are for the demo.
+ * In the pictures and the demo the games' numbers are examples. WAD: any DOOM WAD, for the
+ * face. HUB_OLED_BUS (/dev/i2c-1) and HUB_SCREEN_FLIP=1 (upside down) are for the demo too.
  */
+#include "button.h"
+#include "lights.h"
+#include "machine.h"
 #include "pages.h"
+#include "panel.h"
 #include "ssd1306.h"
 
 #include <errno.h>
-#include <glob.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/statvfs.h>
-#include <time.h>
 #include <unistd.h>
 
 static volatile sig_atomic_t stop;
 static void on_signal(int n) { (void)n; stop = 1; }
-
-/* A number from the first file that matches; -1 if there is none. */
-static long read_number(const char *pattern)
-{
-    glob_t g;
-    long v = -1;
-    if (glob(pattern, 0, NULL, &g) == 0) {
-        FILE *f = fopen(g.gl_pathv[0], "r");
-        if (f) {
-            if (fscanf(f, "%ld", &v) != 1)
-                v = -1;
-            fclose(f);
-        }
-    }
-    globfree(&g);
-    return v;
-}
-
-static void read_machine(hub_state *s)
-{
-    long t = read_number("/sys/class/thermal/thermal_zone0/temp");
-    s->cpu_temp = t < 0 ? -1 : (int)(t / 1000);
-    s->fan_rpm = (int)read_number("/sys/devices/platform/cooling_fan/hwmon/*/fan1_input");
-    t = read_number("/sys/class/nvme/nvme0/hwmon*/temp1_input");
-    s->ssd_temp = t < 0 ? -1 : (int)(t / 1000);
-    double load;
-    s->cpu_load = getloadavg(&load, 1) == 1 ? (int)(load * 100 / sysconf(_SC_NPROCESSORS_ONLN)) : -1;
-    struct statvfs v;
-    if (access("/sys/class/nvme/nvme0", F_OK) == 0 && statvfs("/data", &v) == 0) {
-        s->ssd_size_gb = (int)(v.f_blocks * (unsigned long long)v.f_frsize / 1000000000);
-        s->ssd_used_gb = (int)((v.f_blocks - v.f_bfree) * (unsigned long long)v.f_frsize / 1000000000);
-    }
-    time_t now = time(NULL);
-    strftime(s->clock, sizeof(s->clock), "%H:%M", localtime(&now));
-}
 
 static const hub_state EXAMPLE = {
     .clock = "21:47", .ip = "192.168.1.50", .cpu_temp = 48, .cpu_load = 31, .fan_rpm = 2130,
@@ -83,35 +50,48 @@ static hub_state example_for(const char *name, const face *marine, hub_state s)
     return s;
 }
 
+static int picture(const char *dir, const page *p, const char *more, const hub_state *s)
+{
+    char path[512];
+    frame f;
+    fr_clear(&f);
+    p->draw(&f, s);
+    snprintf(path, sizeof(path), "%s/%s%s.pgm", dir, p->name, more);
+    if (fr_write_pgm(&f, path) == 0)
+        return 0;
+    fprintf(stderr, "hub-panel: %s: %s\n", path, strerror(errno));
+    return 1;
+}
+
 static int preview(const char *dir, const char *wad)
 {
     face m;
+    int bad = 0;
     if (face_load(&m, wad, 64) && wad[0])
-        fprintf(stderr, "hub-oled: no face in %s\n", wad);
+        fprintf(stderr, "hub-panel: no face in %s\n", wad);
     for (int i = 0; i < NPAGES; i++) {
-        char path[512];
-        frame f;
         hub_state s = example_for(PAGES[i].name, &m, EXAMPLE);
-        fr_clear(&f);
-        PAGES[i].draw(&f, &s);
-        snprintf(path, sizeof(path), "%s/%s.pgm", dir, PAGES[i].name);
-        if (fr_write_pgm(&f, path)) {
-            fprintf(stderr, "hub-oled: %s: %s\n", path, strerror(errno));
-            return 1;
-        }
+        bad |= picture(dir, &PAGES[i], "", &s);
+        /* and a game that doesn't tell how it goes; a Pi that doesn't know the time */
+        s.health = -1;
+        s.clock[0] = 0;
+        if (page_named("doom") <= &PAGES[i] && &PAGES[i] <= page_named("half-life"))
+            bad |= picture(dir, &PAGES[i], "-playing", &s);
+        if (&PAGES[i] == page_named("home"))
+            bad |= picture(dir, &PAGES[i], "-no-time", &s);
     }
-    return 0;
+    return bad;
 }
 
 static int demo(const char *wad)
 {
     ssd1306 d;
     face m;
-    const char *bus = getenv("HUB_OLED_BUS"), *flip = getenv("HUB_OLED_FLIP");
+    const char *bus = getenv("HUB_OLED_BUS"), *flip = getenv("HUB_SCREEN_FLIP");
     if (!bus)
         bus = "/dev/i2c-1";
     if (ssd_open(&d, bus, 0x3C) || ssd_init(&d, flip && *flip == '1')) {
-        fprintf(stderr, "hub-oled: no screen at 0x3C on %s: %s\n"
+        fprintf(stderr, "hub-panel: no screen at 0x3C on %s: %s\n"
                 "(config.txt needs dtparam=i2c_arm=on, and the i2c-dev module loaded)\n",
                 bus, strerror(errno));
         return 1;
@@ -123,14 +103,12 @@ static int demo(const char *wad)
         const page *p = &PAGES[n / 4 % NPAGES];
         frame f;
         hub_state s = EXAMPLE;
-        s.ip[0] = 0;
-        s.ssd_size_gb = 0;
-        read_machine(&s);
+        machine_read(&s);
         s = example_for(p->name, &m, s);
         fr_clear(&f);
         p->draw(&f, &s);
         if (ssd_show(&d, &f)) {
-            fprintf(stderr, "hub-oled: the screen stopped answering: %s\n", strerror(errno));
+            fprintf(stderr, "hub-panel: the screen stopped answering: %s\n", strerror(errno));
             return 1;
         }
         sleep(1);
@@ -175,6 +153,52 @@ static int fake_send(void *ctx, const uint8_t *d, size_t n)
     return 0;
 }
 
+/* Pressing the button at these times: what it is taken for (hold: 2 s). */
+static int test_button(void)
+{
+    static const struct { double t; int report; button_did want; const char *what; } steps[] = {
+        { 10.0, 1, B_NOTHING, "pressed" },        { 10.1, -1, B_NOTHING, "still down" },
+        { 10.2, 0, B_CLICK, "let go: a click" },  { 10.3, -1, B_NOTHING, "nothing" },
+        { 20.0, 1, B_NOTHING, "pressed" },        { 20.5, 1, B_NOTHING, "told twice" },
+        { 21.9, -1, B_NOTHING, "not yet" },       { 22.0, -1, B_HOLD, "held" },
+        { 22.1, -1, B_NOTHING, "only once" },     { 23.0, 0, B_NOTHING, "and no click after" },
+        { 30.0, 1, B_NOTHING, "pressed" },        { 33.0, 0, B_HOLD, "held, seen late" },
+        { 40.0, 0, B_NOTHING, "let go, never pressed" } };
+    button b = { 0 };
+    int bad = 0;
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        button_did d = steps[i].report < 0 ? button_wait(&b, steps[i].t, 2)
+                                           : button_report(&b, steps[i].report, steps[i].t, 2);
+        if (d != steps[i].want)
+            bad = printf("button at %.1f (%s): WRONG\n", steps[i].t, steps[i].what);
+    }
+    printf("%-10s %s\n", "button", bad ? "WRONG" : "ok");
+    return bad;
+}
+
+/* The lights, into a file: what the driver would get. */
+static int test_lights(void)
+{
+    char path[] = "/tmp/hub-lights-XXXXXX";
+    uint8_t got[LIGHTS * 4 + 1];
+    int fd = mkstemp(path), steps = 0, bad = fd < 0;
+    lights l;
+    lights_open(&l, path, 50);
+    lights_set(&l, (colour){ 1, 0.5f, 0 }, 0, 0);
+    while (lights_step(&l, 0.033f) && ++steps < 100)
+        ;
+    bad |= steps < 10 || steps > 30;    /* 0.6 s */
+    bad |= pread(fd, got, sizeof(got), 0) != LIGHTS * 4;
+    for (int i = 0; i < LIGHTS; i++)    /* red, green, blue, unused: at half strength */
+        bad |= got[i * 4] != 128 || got[i * 4 + 1] != 64 || got[i * 4 + 2] || got[i * 4 + 3];
+    bad |= lights_step(&l, 0.033f);     /* there: nothing more to do */
+    close(fd);
+    close(l.fd);
+    unlink(path);
+    printf("%-10s %s\n", "lights", bad ? "WRONG" : "ok");
+    return bad;
+}
+
 static int test(void)
 {
     fake k;
@@ -200,18 +224,22 @@ static int test(void)
         printf("%-10s %s\n", PAGES[i].name, wrong ? "WRONG" : "ok");
         bad |= wrong;
     }
+    bad |= test_button();
+    bad |= test_lights();
     printf("%s\n", bad || k.bad ? "FAILED" : "passed");
     return bad || k.bad;
 }
 
 int main(int argc, char **argv)
 {
+    if (argc == 1)
+        return panel_run();
     if (argc >= 3 && !strcmp(argv[1], "preview"))
         return preview(argv[2], argc > 3 ? argv[3] : "");
     if (argc >= 2 && !strcmp(argv[1], "demo"))
         return demo(argc > 2 ? argv[2] : "");
     if (argc == 2 && !strcmp(argv[1], "test"))
         return test();
-    fprintf(stderr, "usage: hub-oled preview DIR [WAD] | demo [WAD] | test\n");
+    fprintf(stderr, "usage: hub-panel [preview DIR [WAD] | demo [WAD] | test]\n");
     return 2;
 }
