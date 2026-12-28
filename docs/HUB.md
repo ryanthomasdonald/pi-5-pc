@@ -52,16 +52,37 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
                         |         (the menu comes back when the game ends)
                         `-- hub-panel   always running: screen, lights, power button
                               ^
-              /run/hub/state  |  "game=doom map=E1M3 health=64 fps=60"
+              shared memory   |  game, map, health, ammo, FPS
               written by the menu, and later by the games
 ```
 
 * **One program has the TV at a time.** Raspberry DOOM's menu and game already take turns
   like this.
 * **The panel is a process of its own**, so a game that crashes can't take the power button
-  with it, and it can't cost a game a frame.
+  with it.
 * **Power button**: a short press turns the page, holding it for 2 s ends the game properly
   (SIGTERM), then shuts down. Holding it for 5 s or more cuts the power: that is the Pi itself.
+
+### Nothing between a game and the hardware
+
+The rule: **a game runs on the hub exactly as it does on its own image.** The same program,
+started by the same launcher, opens the display (DRM/KMS), the keyboard and mouse (evdev) and
+the sound (ALSA) itself, on the same kernel. The hub starts it, and waits for it to end.
+
+* **The menu is gone while a game runs**: it ends and gives back the screen, the inputs and its
+  memory first, as Raspberry DOOM's does.
+* **The panel is all that is added.** All three games use every core, so it must not get in
+  their way: it runs at idle priority (`SCHED_IDLE`, as DOOM's own background work does) and wakes
+  once a second. Drawing a page takes 0.04 ms at most on a PC, so well under 1 ms on a Pi; sending
+  what changed takes up to 19 ms, nearly all of it spent asleep while the I2C controller works.
+* **Games report through shared memory**: storing a few numbers, no files and no system calls in
+  a frame.
+* **What isn't needed is off while playing**: copying from USB sticks, a file share, the infrared
+  receiver.
+
+**To prove it** on the Pi, before stage 2 counts as done: the same demo with the panel running and
+with it stopped, and against the game's own image (`timedemo` with vsync off; Half-Life's
+`slow-frames.txt`). Both the average and the slowest frames have to match, or the panel changes.
 
 ### What goes where
 
