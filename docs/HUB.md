@@ -351,6 +351,10 @@ own hardware for that, so it costs a game nothing.
 
 **How to connect it**, with the power unplugged. The names of the Pi's pins are printed on the case's board.
 
+![Schematic: the case's pin header, the 74AHCT125 and the two fans](hub-pwm-fans.svg)
+
+The same as a table:
+
 | From the case's pin header | To the chip | To the fans |
 |---|---|---|
 | **5V** (pin 2 or 4) | 14; also 10 and 13 (switches the two unused parts off) | both yellow wires |
