@@ -9,19 +9,24 @@
  * In the pictures and the demo the games' numbers are examples. WAD: any DOOM WAD, for the
  * face. HUB_OLED_BUS (/dev/i2c-1) and HUB_SCREEN_FLIP=1 (upside down) are for the demo too.
  */
+#define _GNU_SOURCE
 #include "button.h"
+#include "fans.h"
 #include "hub_status.h"
 #include "lights.h"
 #include "machine.h"
 #include "pages.h"
 #include "panel.h"
+#include "settings.h"
 #include "ssd1306.h"
 
 #include <errno.h>
+#include <ftw.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static volatile sig_atomic_t stop;
@@ -181,25 +186,218 @@ static int test_button(void)
 static int test_lights(void)
 {
     char path[] = "/tmp/hub-lights-XXXXXX";
-    uint8_t got[LIGHTS * 4 + 1];
+    uint8_t got[LIGHTS_MOST * 4 + 1];
+    const colour red = { 1, 0, 0 };
     int fd = mkstemp(path), steps = 0, bad = fd < 0;
     lights l;
-    lights_open(&l, path, 50);
-    lights_set(&l, (colour){ 1, 0.5f, 0 }, 0, 0);
+    setting_put("HUB_LIGHTS", "50");
+    setting_put("HUB_LIGHTS_STYLE", "still");
+    setting_put("HUB_LIGHTS_COLOR", "ff8000");
+    setting_put("HUB_LIGHT_3", "0000ff");
+    lights_open(&l, path);
+    lights_set(&l, L_IN_MENU, red, 40, 0);
     while (lights_step(&l, 0.033f) && ++steps < 100)
         ;
     bad |= steps < 10 || steps > 30;    /* 0.6 s */
-    bad |= pread(fd, got, sizeof(got), 0) != LIGHTS * 4;
-    for (int i = 0; i < LIGHTS; i++)    /* red, green, blue, unused: at half strength */
-        bad |= got[i * 4] != 128 || got[i * 4 + 1] != 64 || got[i * 4 + 2] || got[i * 4 + 3];
+    bad |= pread(fd, got, sizeof(got), 0) != LIGHTS_MOST * 4;
+    for (int i = 0; i < LIGHTS_MOST; i++) {     /* red, green, blue, unused: at half strength */
+        static const uint8_t is[3][4] = { { 128, 64, 0, 0 }, { 0, 0, 128, 0 }, { 0, 0, 0, 0 } };
+        bad |= memcmp(got + i * 4, is[i >= 4 ? 2 : i == 2], 4) != 0;
+    }
     bad |= lights_step(&l, 0.033f);     /* there: nothing more to do */
     lights_flash(&l, (colour){ 3, 1, 0 });      /* full, not once around and dark again */
     lights_step(&l, 0);
     bad |= pread(fd, got, 3, 0) != 3 || got[0] != 255 || got[1] != 128 || got[2];
+    if (bad)
+        printf("lights: the colours are WRONG\n");
+    /* every style: moves in the menu, holds still in a game unless it is to go on, and "off" is off */
+    static const struct { const char *name; int moves; } styles[] = {
+        { "game", 1 }, { "still", 0 }, { "breathe", 1 }, { "flow", 1 }, { "rainbow", 1 }, { "temperature", 0 } };
+    for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); i++)
+        for (int k = 0; k < 4; k++) {   /* menu; game: still, moving, off */
+            static const char *const games[] = { "still", "still", "moving", "off" };
+            int moved = 0, lit = 0, want = styles[i].moves && (k == 0 || k == 2);
+            setting_put("HUB_LIGHTS_STYLE", styles[i].name);
+            setting_put("HUB_LIGHTS_GAMES", games[k]);
+            lights_settings(&l);
+            for (int t = 0; t < 120; t++) {
+                lights_set(&l, k ? L_IN_GAME : L_IN_MENU, red, 55, 0.033f);
+                if (lights_step(&l, 0.033f) && t > 60)
+                    moved = 1;
+            }
+            for (int n = 0; n < 16; n++)
+                lit |= l.sent[n];
+            if (moved != want || !lit != (k == 3)) {
+                printf("lights: \"%s\", %s: moved %d, lit %d: WRONG\n", styles[i].name,
+                       k ? games[k] : "menu", moved, lit != 0);
+                bad = 1;
+            }
+        }
+    lights_set(&l, L_DARK, red, 55, 0);
+    for (int t = 0; t < 40; t++)
+        lights_step(&l, 0.033f);
+    for (size_t n = 0; n < sizeof(l.sent); n++)
+        bad |= l.sent[n] != 0;
+    colour cold = light_warmth(30), hot = light_warmth(90);
+    bad |= cold.b < 1 || cold.r > 0 || hot.r < 1 || hot.b > 0 || hot.g > 0;
+    bad |= light_colour("12345", red).r != 1 || light_colour("12345g", red).r != 1 ||
+           light_colour("1234567", red).r != 1 || light_colour("0033ff", red).b != 1;
     close(fd);
     close(l.fd);
     unlink(path);
+    settings_read("/dev/null");
     printf("%-10s %s\n", "lights", bad ? "WRONG" : "ok");
+    return bad;
+}
+
+/* hub.env: read, changed, written, and read again; everything else in it stays. */
+static int test_settings(void)
+{
+    static const char before[] = "# a comment\nHUB_A=1\n\n  HUB_B='two words' # why\nHUB_C=\"x\"\n"
+                                 "junk line\nHUB_D=\nHUB_TZ=EST5EDT,M3.2.0,M11.1.0";
+    static const char after[] = "# a comment\nHUB_A=2\n\n  HUB_B='two words' # why\nHUB_C=\"x\"\n"
+                                "junk line\nHUB_D=\nHUB_TZ='<+0330>-3:30'\nHUB_NEW=on\n";
+    char path[] = "/tmp/hub-env-XXXXXX", got[512] = "";
+    int fd = mkstemp(path), bad = fd < 0 || write(fd, before, sizeof(before) - 1) < 0;
+    close(fd);
+    bad |= settings_read(path) || setting_int("HUB_A", 0) != 1 || strcmp(setting_of("HUB_B", ""), "two words") ||
+           strcmp(setting_of("HUB_C", ""), "x") || strcmp(setting_of("HUB_D", "empty"), "empty") ||
+           setting_int("HUB_B", 7) != 7 || strcmp(setting_of("HUB_NONE", "no"), "no");
+    setting_put("HUB_A", "2");
+    setting_put("HUB_C", "x");          /* (as it was: its line stays) */
+    setting_put("HUB_TZ", "<+0330>-3:30");
+    setting_put("HUB_NEW", "on");
+    bad |= settings_write(path, path);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        got[fread(got, 1, sizeof(got) - 1, f)] = 0;
+        fclose(f);
+    }
+    if (strcmp(got, after))
+        bad = printf("settings: wrote WRONG:\n%s\n", got);
+    bad |= settings_read(path) || strcmp(setting_of("HUB_TZ", ""), "<+0330>-3:30");
+    bad |= settings_read("/nowhere") != -1 || strcmp(setting_of("HUB_A", "gone"), "gone");
+    unlink(path);
+    printf("%-10s %s\n", "settings", bad ? "WRONG" : "ok");
+    return bad;
+}
+
+/* The fans, in a folder that looks like the Pi's /sys. */
+static char sys_dir[] = "/tmp/hub-sys-XXXXXX";
+static void put(const char *name, const char *s)
+{
+    char p[128];
+    snprintf(p, sizeof(p), "%s/%s", sys_dir, name);
+    for (char *c = p + strlen(sys_dir) + 1; (c = strchr(c, '/')); c++) {
+        *c = 0;
+        mkdir(p, 0755);
+        *c = '/';
+    }
+    FILE *f = fopen(p, "w");
+    if (f) {
+        fprintf(f, "%s\n", s);
+        fclose(f);
+    }
+}
+static int get(const char *name)
+{
+    char p[128];
+    int v = -1;
+    snprintf(p, sizeof(p), "%s/%s", sys_dir, name);
+    FILE *f = fopen(p, "r");
+    if (f && fscanf(f, "%d", &v) != 1)
+        v = -1;
+    if (f)
+        fclose(f);
+    return v;
+}
+static int gone(const char *p, const struct stat *st, int what, struct FTW *w)
+{
+    (void)st, (void)what, (void)w;
+    return remove(p);
+}
+#define PWM "class/hwmon/hwmon2/pwm1"
+#define CASE "class/hwmon/hwmon3/pwm1"
+#define TRIP "class/thermal/thermal_zone0/trip_point_"
+
+static int test_fans(void)
+{
+    fans f;
+    int bad = !mkdtemp(sys_dir);
+    char run[64];
+    snprintf(run, sizeof(run), "%s", sys_dir);
+    setenv("HUB_SYS", sys_dir, 1);
+    setenv("HUB_RUN", run, 1);
+    put("class/hwmon/hwmon0/name", "cpu_thermal");
+    put("class/hwmon/hwmon2/name", "pwmfan");
+    put(PWM, "0");
+    put("class/hwmon/hwmon2/fan1_input", "0");
+    put("class/hwmon/hwmon3/name", "gpio_fan");
+    put(CASE, "0");
+    put("class/hwmon/hwmon3/pwm1_enable", "1");
+    put("class/thermal/thermal_zone0/temp", "45000");
+    put(TRIP "0_type", "critical");
+    put(TRIP "0_temp", "110000");
+    put(TRIP "1_type", "active");
+    put(TRIP "1_temp", "50000");
+    put(TRIP "2_type", "active");
+    put(TRIP "2_temp", "67500");
+
+    settings_read("/dev/null");
+    fans_open(&f);
+    /* the kernel's thresholds are out of the way; its switch-off is where it was */
+    if (get(TRIP "0_temp") != 110000 || get(TRIP "1_temp") != 80000 || get(TRIP "2_temp") != 80000)
+        bad = printf("fans: thresholds WRONG\n");
+    /* cooler's fan in percent of 255, at these temperatures, once it got there; and the case's */
+    static const struct { float cpu, ssd; int least, most, cases; const char *what; } at[] = {
+        { 45, 40, 0, 0, 0, "cool" }, { 50, 40, 76, 78, 0, "starts" }, { 62.5f, 40, 164, 168, 1, "halfway" },
+        { 58, 40, 130, 136, 1, "cooler: the case's stay on" }, { 54, 40, 104, 107, 0, "and stop" },
+        { 47, 40, 76, 77, 0, "slowest, still on" }, { 44, 40, 0, 0, 0, "off" },
+        { 44, 60, 164, 168, 1, "a warm SSD" }, { 44, 30, 0, 0, 0, "off again" },
+        { 75, 40, 255, 255, 1, "hot" }, { 44, -1, 0, 0, 0, "no SSD" } };
+    for (size_t i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        for (int t = 0; t < 40; t++)
+            fans_step(&f, at[i].cpu, at[i].ssd, 1);
+        int pwm = get(PWM), cases = get(CASE) > 0;
+        if (pwm < at[i].least || pwm > at[i].most || cases != at[i].cases)
+            bad = printf("fans at %.1f, SSD %.1f (%s): %d, case %d: WRONG\n", at[i].cpu, at[i].ssd,
+                         at[i].what, pwm, cases);
+    }
+    /* smooth: from standing still at once to where it turns, then a bit at a time; danger: at once */
+    fans_step(&f, 70, 30, 1);
+    int first = get(PWM);
+    fans_step(&f, 70, 30, 1);
+    if (first < 76 || first > 120 || get(PWM) <= first || get(PWM) - first > 40)
+        bad = printf("fans: %d, then %d: WRONG\n", first, get(PWM));
+    /* the kernel changed it: put right */
+    fans_step(&f, 44, 30, 60);
+    put(PWM, "255");
+    fans_step(&f, 44, 30, 1);
+    bad |= get(PWM) != 0;
+    /* fixed speeds; but never when it gets dangerous */
+    setting_put("HUB_FAN", "40");
+    setting_put("HUB_CASE_FANS", "off");
+    fans_settings(&f);
+    fans_step(&f, 30, 30, 60);
+    if (get(PWM) != 102 || get(CASE))
+        bad = printf("fans: fixed: WRONG\n");
+    fans_step(&f, 76, 30, 1);
+    if (get(PWM) != 255 || !get(CASE))
+        bad = printf("fans: danger: WRONG\n");
+    /* no temperature: the kernel's business */
+    put(PWM, "123");
+    fans_step(&f, -1, -1, 1);
+    bad |= get(PWM) != 123;
+    /* started again without having ended, then given back */
+    fans_open(&f);
+    fans_close(&f);
+    if (get(TRIP "1_temp") != 50000 || get(TRIP "2_temp") != 67500)
+        bad = printf("fans: not given back: WRONG\n");
+    nftw(sys_dir, gone, 8, FTW_DEPTH | FTW_PHYS);
+    unsetenv("HUB_SYS");
+    unsetenv("HUB_RUN");
+    settings_read("/dev/null");
+    printf("%-10s %s\n", "fans", bad ? "WRONG" : "ok");
     return bad;
 }
 
@@ -268,7 +466,9 @@ static int test(void)
         bad |= wrong;
     }
     bad |= test_button();
+    bad |= test_settings();
     bad |= test_lights();
+    bad |= test_fans();
     bad |= test_game();
     printf("%s\n", bad || k.bad ? "FAILED" : "passed");
     return bad || k.bad;

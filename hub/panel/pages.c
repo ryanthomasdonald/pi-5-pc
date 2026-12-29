@@ -12,6 +12,12 @@ static void number(char out[16], int v, const char *unit)
         snprintf(out, 16, "%d%s", v, unit);
 }
 
+/* "48°C" or "118°F" */
+static void warmth(char out[16], const hub_state *s, int c)
+{
+    number(out, c < 0 || !s->fahrenheit ? c : c * 9 / 5 + 32, s->fahrenheit ? DEG "F" : DEG "C");
+}
+
 /* "0:42:07" played, "60 FPS", along the bottom. */
 static void game_foot(frame *f, const hub_state *s, int x)
 {
@@ -38,7 +44,7 @@ static void playing(frame *f, const hub_state *s, int x, const char *name, const
     snprintf(t, sizeof(t), "%d:%02d", s->seconds / 3600, s->seconds / 60 % 60);
     fr_text_centre(f, cx, 34, 2, t);
     if (s->cpu_temp >= 0) {
-        snprintf(t, sizeof(t), "%d" DEG "C", s->cpu_temp);
+        warmth(t, s, s->cpu_temp);
         fr_text(f, x, 59, 1, t, 1);
     }
     if (s->fan_rpm >= 0) {
@@ -57,7 +63,7 @@ static void home(frame *f, const hub_state *s)
     snprintf(t, sizeof(t), "%d GAME%s READY", s->games, s->games == 1 ? "" : "S");
     fr_text_centre(f, 64, 44, 1, t);
     if (s->cpu_temp >= 0) {
-        snprintf(t, sizeof(t), "%d" DEG "C", s->cpu_temp);
+        warmth(t, s, s->cpu_temp);
         fr_text(f, 0, 59, 1, t, 1);
     }
     fr_text_right(f, FW, 59, 1, s->ip);
@@ -165,7 +171,7 @@ static void half_life(frame *f, const hub_state *s)
 static void machine(frame *f, const hub_state *s)
 {
     char t[32];
-    number(t, s->cpu_temp, DEG "C");
+    warmth(t, s, s->cpu_temp);
     fr_text(f, 0, 0, 3, t, 1);
     fr_text_right(f, FW, 0, 1, "CPU");
     number(t, s->cpu_load, "%");
@@ -177,7 +183,7 @@ static void machine(frame *f, const hub_state *s)
     if (s->ssd_size_gb > 0) {
         fr_bar(f, 28, 31, 56, 9, (int)(100LL * s->ssd_used_gb / s->ssd_size_gb));
         if (s->on_ssd) {
-            number(t, s->ssd_temp, DEG "C");
+            warmth(t, s, s->ssd_temp);
             fr_text_right(f, FW, 33, 1, t);
         }
         snprintf(t, sizeof(t), "%d OF %d GB", s->ssd_used_gb, s->ssd_size_gb);

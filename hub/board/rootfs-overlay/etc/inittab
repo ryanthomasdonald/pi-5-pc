@@ -8,11 +8,11 @@
 ::sysinit:/bin/mount -a
 ::sysinit:/usr/sbin/hub-data
 ::sysinit:/bin/mkdir -p /run/lock/subsys /run/hub
+::sysinit:/usr/sbin/hub-env load
 null::sysinit:/bin/ln -sf /proc/self/fd /dev/fd
 null::sysinit:/bin/ln -sf /proc/self/fd/0 /dev/stdin
 null::sysinit:/bin/ln -sf /proc/self/fd/1 /dev/stdout
 null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
-::sysinit:/bin/hostname -F /etc/hostname
 ::sysinit:/etc/init.d/rcS
 
 # The menu, and the games from there

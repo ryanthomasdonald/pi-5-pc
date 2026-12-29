@@ -23,8 +23,7 @@ OFF=/run/hub/off
 export HUB_STATUS=/run/hub/status
 
 export RDOOM_HUB=1		# (DOOM's menu gets a Quit)
-# The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (A game's own
-# settings file on HUBDATA still decides.)
+# The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (Or see sound() below.)
 export RQUAKE_AUDIO_CARD=auto RHL_AUDIO_CARD=auto
 
 log() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"; }
@@ -60,12 +59,21 @@ tidy() {	# tidy SESSION
 	mountpoint -q "$DATA" && mount -o remount,ro "$DATA" 2>> "$LOG"
 }
 
+# Where the sound goes, if the hub's settings say so: into the game's settings file, or rather a
+# copy of it that stands in its place while the game runs. ("auto": as the game's own file says.)
+sound() {	# sound NAME.env VARIABLE
+	want=$(. /run/hub/hub.env 2>/dev/null; echo "${HUB_SOUND:-auto}")
+	[ "$want" != auto ] && [ -f "/boot/$1" ] || return
+	{ cat "/boot/$1"; echo; echo "$2=$want"; } > "/run/hub/$1" && mount --bind "/run/hub/$1" "/boot/$1"
+}
+
 play() {	# play GAME
 	from=$DATA
 	case $1 in
-	doom)		run=/usr/bin/rdoom-launch; from=/usr/share/hub/doom ;;
-	quake)		run=/usr/bin/rquake-launch ;;
-	half-life)	run=/usr/bin/rhl-launch ;;
+	doom)		run=/usr/bin/rdoom-launch; from=/usr/share/hub/doom
+			env=rdoom.env; card=RDOOM_AUDIO_CARD ;;
+	quake)		run=/usr/bin/rquake-launch; env=rquake.env; card=RQUAKE_AUDIO_CARD ;;
+	half-life)	run=/usr/bin/rhl-launch; env=rhl.env; card=RHL_AUDIO_CARD ;;
 	esac
 	log "$1: starting"
 	head -c 64 /dev/zero > "$HUB_STATUS"
@@ -74,6 +82,7 @@ play() {	# play GAME
 		log "$1: can't mount $from"
 		return
 	fi
+	sound "$env" "$card" 2>> "$LOG"
 	# (a session of its own, to find all of it again afterwards)
 	setsid "$run" < /dev/tty1 > /dev/tty1 2>&1 &
 	session=$!
@@ -118,6 +127,10 @@ while true; do
 		HUB_CHOICE=$CHOICE HUB_NOW=$NOW /usr/bin/hub-setup "$choice" 2>> /tmp/hub-setup.log
 		log "setup: ended, status $?"
 		[ "$(cat "$CHOICE" 2>/dev/null)" = off ] && shut_down
+		;;
+	settings)
+		HUB_NOW=$NOW /usr/bin/hub-settings > /tmp/hub-settings.log 2>&1
+		log "settings: ended, status $?"
 		;;
 	off)
 		shut_down

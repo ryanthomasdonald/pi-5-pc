@@ -8,8 +8,8 @@
  * Environment:
  *   HUB_DATA      the data drive (default /data)
  *   HUB_ART       the titles (default /usr/share/hub/menu)
- *   HUB_CHOICE    where to write the choice: doom, quake, half-life, usb, ssd or off
- *                 (default /tmp/hub-choice)
+ *   HUB_CHOICE    where to write the choice: doom, quake, half-life, usb, ssd, settings
+ *                 or off                 (default /tmp/hub-choice)
  *   HUB_LAST      what was played last: the cursor starts there
  *   HUB_NOW       a file for the case's front (hub-panel): "menu" and what is lit
  *   HUB_REDRAW=1  draw every frame, changed or not (tests)
@@ -48,7 +48,7 @@ typedef struct {
     int hidden;
 } item;
 
-enum { USB = NGAMES, SSD, OFF, NITEMS };
+enum { USB = NGAMES, SSD, SETTINGS, OFF, NITEMS };
 
 static item items[NITEMS] = {
     { .id = "doom", .top = { 255, 214, 96 }, .foot = { 196, 22, 8 } },
@@ -56,6 +56,7 @@ static item items[NITEMS] = {
     { .id = "half-life", .top = { 251, 126, 20 }, .foot = { 251, 126, 20 } },
     { .id = "usb", .name = "COPY GAMES FROM USB", .hidden = 1 },
     { .id = "ssd", .name = "INSTALL ON THE SSD", .hidden = 1 },
+    { .id = "settings", .name = "SETTINGS" },
     { .id = "off", .name = "SHUT DOWN" },
 };
 
@@ -99,7 +100,7 @@ static void title(const item *it, int y0)
 
 static void draw(int chosen, float nope, float bright)
 {
-    int sum = 0, y = 0, wide = 0;
+    int sum = 0, y = 0, wide = 0, small = 0, space = FOOT_GAP;
     clear();
     for (int i = 0; i < NGAMES; i++)
         sum += items[i].h;
@@ -117,13 +118,17 @@ static void draw(int chosen, float nope, float bright)
     }
     /* the small ones, side by side */
     for (int i = NGAMES; i < NITEMS; i++)
-        if (!items[i].hidden)
-            wide += font_width(items[i].name) * 2 + FOOT_GAP;
-    for (int i = NGAMES, x = (W - wide + FOOT_GAP) / 2; i < NITEMS; i++)
+        if (!items[i].hidden) {
+            wide += font_width(items[i].name) * 2;
+            small++;
+        }
+    if (wide + (small - 1) * space > W - 20)    /* (all of them, on a narrow screen) */
+        space = (W - 20 - wide) / (small - 1);
+    for (int i = NGAMES, x = (W - wide - (small - 1) * space) / 2; i < NITEMS; i++)
         if (!items[i].hidden) {
             int w = font_width(items[i].name) * 2;
             text(x + w / 2, H - 24, 2, items[i].name, mix(GREY, WHITE, items[i].lit), 1);
-            x += w + FOOT_GAP;
+            x += w + space;
         }
     fade(bright);
 }

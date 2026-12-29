@@ -24,7 +24,10 @@ and nothing here says anything about speed, the HDMI output or the case's hardwa
 The case's front screen and lights are files here, which the real program writes as well.
 Options: --image, --kernel, --size 1920x1080 (the screen), --card FILE (used again, and kept),
 --set "NAME=value ..." (settings for the hub's programs, as in hub.env), --ssd FILE (an SSD:
-made, 8 GB, if it isn't there), --usb FILE (a USB stick's contents, for "plug").
+made, 8 GB, if it isn't there), --usb FILE (a USB stick's contents, for "plug"), --net (a cable to
+a pretend router, which gives it the address 10.0.2.15).
+For Wi-Fi there is the kernel's pretend one: --set "HUB_WIFI_DRIVER=mac80211_hwsim". It has two
+radios, wlan0 and wlan1: the hub uses the first; the other can be somebody's access point.
 """
 import argparse, base64, gzip, os, pathlib, re, shutil, socket, struct, subprocess, sys, time
 
@@ -40,6 +43,7 @@ a.add_argument("--card", type=pathlib.Path)
 a.add_argument("--set", default="")
 a.add_argument("--ssd", type=pathlib.Path)
 a.add_argument("--usb", type=pathlib.Path)
+a.add_argument("--net", action="store_true")
 a = a.parse_args()
 a.output.mkdir(parents=True, exist_ok=True)
 
@@ -101,7 +105,9 @@ class Machine:
             "-device", f"virtio-gpu-pci,xres={width},yres={height}", "-display", "none",
             "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-mouse",
             "-audiodev", f"wav,id=snd,path={a.output}/sound.wav", "-device", "usb-audio,audiodev=snd",
-            "-nic", "none", "-no-reboot",
+            # (an address that says it is a real card's: only those are called eth0)
+            *(["-netdev", "user,id=net", "-device", "usb-net,netdev=net,mac=00:16:3e:12:34:56"] if a.net
+              else ["-nic", "none"]), "-no-reboot",
             "-monitor", f"unix:{sockets[0]},server,nowait", "-serial", f"unix:{sockets[1]},server,nowait",
         ])
         self.monitor, self.serial = map(self.connect, sockets)
@@ -180,7 +186,7 @@ for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key
         m.tell(f"screendump {a.output}/{rest}.ppm")
         m.listen(0.5)
     elif what == "front":
-        said = m.run("gzip -c /tmp/front.pgm | base64; echo =====; od -An -tu1 /tmp/lights")
+        said = m.run("gzip -c /tmp/front.pgm | base64; echo =====; od -An -tu1 -N16 /tmp/lights")
         picture, _, lights = said.partition("=====")
         try:
             (a.output / f"{rest}.pgm").write_bytes(gzip.decompress(base64.b64decode(picture)))

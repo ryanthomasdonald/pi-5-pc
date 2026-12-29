@@ -29,6 +29,7 @@ Temporary Items
 # The hub (docs/HUB.md)
 hub/panel/build/
 hub/menu/build-*/
+hub/setup/build-*/
 /.buildroot/
 /output-hub*/
 __pycache__/

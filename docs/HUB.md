@@ -26,9 +26,9 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
 | Part | Wired to | How the hub drives it |
 |---|---|---|
 | Screen, 0.96", 128x64, white, SSD1306 | I2C bus 1, address 0x3C | `hub/panel`, through `/dev/i2c-1` |
-| 4 WS2812 lights | GPIO 10 (jumper J9, upper pins) | `hub/panel`, through the kernel's `/dev/leds0`: `dtoverlay=ws2812-pio,gpio=10,num_leds=4` |
-| 2 case fans, on or off only | GPIO 6, together (J9, lower pins) | kernel: `dtoverlay=gpio-fan,gpiopin=6,temp=60000` |
-| Cooler's fan, with speed control | the Pi's fan connector | kernel, by temperature; nothing to do |
+| 4 WS2812 lights | GPIO 10 (jumper J9, upper pins) | `hub/panel`, through the kernel's `/dev/leds0`: `dtoverlay=ws2812-pio,gpio=10,num_leds=64` (room for more on RGB OUT) |
+| 2 case fans, on or off only | GPIO 6, together (J9, lower pins) | `hub/panel`, through the kernel's `dtoverlay=gpio-fan,gpiopin=6,temp=60000` |
+| Cooler's fan, with speed control | the Pi's fan connector | `hub/panel`, by temperature, through the kernel's driver for it |
 | Power button | the Pi's own (J2 pads) | `hub/panel`: an input device, `pwr_button` |
 | Infrared receiver, 38 kHz | GPIO 13 (jumper J8) | kernel: `dtoverlay=gpio-ir,gpio_pin=13` |
 | M.2 slot, 2230 to 2280, PCIe 2.0 x1 | the Pi's PCIe connector | kernel, built in; `dtparam=pciex1` |
@@ -49,10 +49,12 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
                         |-- hub-menu    on the TV: pick a game. Ends when one is picked
                         |     `-- rdoom-launch | rquake-launch | rhl-launch
                         |         (the menu comes back when the game ends)
-                        `-- hub-panel   always running: screen, lights, power button
+                        |-- hub-net     the network, if there is to be one
+                        `-- hub-panel   always running: screen, lights, fans, power button
                               ^
               /run/hub/now    |  "menu quake", "quake", "off"
-              written by the menu and hub-launch; and in /run/hub/status, how the game goes
+              written by the menu and hub-launch; in /run/hub/status, how the game goes;
+              in /run/hub/hub.env, the settings: hub-settings changes them there
 ```
 
 * **One program has the TV at a time.** Raspberry DOOM's menu and game already take turns
@@ -81,7 +83,8 @@ the sound (ALSA) itself, on the same kernel. The hub starts it, and waits for it
   a few numbers, 8 ns on a PC, without files or system calls. The panel makes the rest out of them: the
   frame rate, that the player was hurt.
 * **What isn't needed is off while playing**: copying from USB sticks, a file share, the infrared
-  receiver.
+  receiver. Wi-Fi that is switched off isn't there at all: its driver isn't loaded. The case's lights
+  hold still in a game, unless one wants it otherwise.
 
 **To prove it** on the Pi, before stage 2 counts as done: the same demo with the panel running and
 with it stopped, and against the game's own image (`timedemo` with vsync off; Half-Life's
@@ -93,8 +96,9 @@ with it stopped, and against the game's own image (`timedemo` with vsync off; Ha
 hub/build.sh                       builds the image
 hub/external.*, configs/, board/   the Buildroot tree: kernel, boot files, image
 hub/menu/                          the menu on the TV
-hub/setup/                         the pages about drives, and what does the work
-hub/panel/                         the front of the case: screen, lights, power button
+hub/setup/                         the pages about drives, and what does the work; the settings
+hub/panel/                         the front of the case: screen, lights, fans, power button
+hub/common/                        what several of them need: letters, settings, sensors
 hub/patches/                       the hub's changes to the games
 hub/test/                          boots the image in an emulator
 games/doom, quake, half-life       the games' repositories, as submodules
@@ -140,7 +144,7 @@ hub/build.sh
 ```
 
 The result is `output-hub/images/sdcard.img`. It is a development image: root's password is `hub`,
-on the serial console and over SSH (Ethernet). `HUB_RELEASE=1 hub/build.sh` builds one without
+on the serial console and over SSH. `HUB_RELEASE=1 hub/build.sh` builds one without
 (not tried yet).
 
 1. Write it to a card with Raspberry Pi Imager ("Use custom"), 4 GB or more.
@@ -207,9 +211,8 @@ PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
 
 ## The front of the case
 
-`hub/panel` is one program for screen, lights and power button. Each part may be missing. Its
-settings are in `hub.env` on HUBDATA, explained there: brightness, upside down, when it goes dark,
-the lights' strength, the time zone. `/tmp/hub-panel.log` says which parts it found.
+`hub/panel` is one program for screen, lights, fans and power button. Each part may be missing.
+`/tmp/hub-panel.log` says which ones it found. How they behave is set in the menu's "Settings".
 
 * **In the menu** the screen shows the game that is lit, and after a while the time; the lights
   breathe in the game's colour. **In a game**: health, armour, ammo, map, frame rate and time played, and
@@ -220,9 +223,13 @@ the lights' strength, the time zone. `/tmp/hub-panel.log` says which parts it fo
   health, and it shows when he is hit.
 * **Such screens burn in**: it is dimmed after a minute without a change, and dark after ten in
   the menu.
-* **The clock**: a development image sets it from the internet, once. The Pi keeps it as long as it
-  has power, or a battery in the case's holder.
-* **Fans**: the kernel's, in `config.txt` on HUBBOOT. The case fans start at 60 degrees and stop at 50.
+* **The clock** is set from the internet, once, when there is a network. The Pi keeps it as long as
+  it has power, or a battery in the case's holder.
+* **Fans**: `fans.c`. Once a second it looks at the processor's temperature, and the SSD's, and sets
+  the cooler's fan to any speed between: up quickly, down slowly, off when it is cool. The case's go on
+  and off. The kernel, which would do it in steps, stays underneath with its thresholds moved up to 80
+  degrees: should this program ever stop, the fans still go to full speed there. From 75 degrees all of
+  them do, whatever is set. The Pi's own limits (slower from 80, off at 110) aren't touched.
 
 ```bash
 cd hub/panel
@@ -250,7 +257,8 @@ does not help: it is started again; put `HUB_SCREEN=0` in `hub.env` first).
    The power button on the board works already.
 3. **In the case**, check the jumpers: J9 has two, for the lights (upper pins) and the fans (lower).
    J8, the infrared receiver, can stay as it is.
-4. Then look at `/tmp/hub-panel.log`: "screen yes, lights yes, button yes".
+4. Then look at `/tmp/hub-panel.log`: "screen yes, lights yes, button yes, cooler's
+   fan yes, case fans yes". The same can be tried in the menu, under "Settings".
 5. **The SSD**: with it in the case and the hub's card in the Pi, "Install on the SSD" in the menu.
    If the menu doesn't have that, the Pi doesn't see the SSD: check its flat cable first.
    If the Pi then doesn't start without the card, it is the settings of step 1.
@@ -282,32 +290,72 @@ Each ends with something to try.
    an SSD replaced, its own games and saves kept; games from a stick, with the power cut at 46%, and every
    file the same as on the stick afterwards. The data drive at 1 TB: made and checked on a PC. Not
    tried yet: a real SSD, and the Pi 5 starting from one.*
-5. **Settings.** Everything the case can do, from the menu. What is possible: below.
+5. **Settings.** Everything the case can do, from the menu, and Wi-Fi.
+   *Built. In the emulator: each page; the lights follow while one turns a value; what is set is still there
+   after pulling the power. Wi-Fi with the kernel's pretend radios and a real access point: WPA2 and
+   WPA3, a wrong password, a name and a password with special characters, connected again after a
+   power cut, forgotten, switched off. A cable with a pretend router: its address, a fixed one, the clock.
+   The fans in a folder that looks like the Pi's. Not tried yet: the Pi's own Wi-Fi chip, and the real
+   fans and lights.*
 6. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 
-### Settings: what is possible
+## Settings
 
-Looked up in the kernel's source and SunFounder's; none of it built yet.
+"Settings" in the menu (`hub-settings`). A change counts at once, and is written to HUBDATA when one leaves
+the page. There it is `hub.env`, which can be edited on a PC as well and explains itself.
 
-| What | Can it be set? |
+| Page | What can be set |
 |---|---|
-| **The cooler's fan** | Any speed, at any time (`pwm1`, 0 to 255), and it reports its real speed. So a curve by temperature is possible, smooth instead of the kernel's four steps, from the processor's and the SSD's temperature. The kernel's own control stays underneath, moved up to a high temperature: if the hub's ever stops, the fan still goes to full speed, and the Pi's own limits are untouched. |
-| **The two case fans** | On or off, both together: they hang on one pin (GPIO 6). When they come on can be set, also by the SSD's temperature. Slower speeds might work by switching them very fast (`dtoverlay=pwm-pio`, the Pi 5 can do that on any pin), but they weren't made for that: they may hum, or not start. **To try** on the real ones. |
-| **The case fans' own LEDs** | No. On the base Pironman 5 they have no wire of their own: they are lit while the fan runs. (The Max has one, on GPIO 5.) |
-| **The four lights** | Everything: colour of each one, brightness, effects (still, breathing, flowing, rainbow, by temperature), following the game or not, the flash when hurt. More of them can be connected to the case's "RGB OUT". |
-| **The front screen** | On, brightness, upside down, when it dims and goes dark, which pages. |
-| **Network, by cable** | Address by itself or fixed, name of the hub, SSH on or off, the clock from the internet. |
-| **Wi-Fi** | The Pi 5 has it, and the kernel its driver; the hub switches it off now. It needs three more packages (firmware, `wpa_supplicant`, the rules for each country) and a page to pick a network and type its password. |
-| **Sound** | Which output: HDMI 1, HDMI 2, USB; for all three games at once. |
-| **Time zone** | Yes. |
+| **Cooling** | The cooler's fan: by temperature (where it starts, where it is at full speed, its slowest), or one speed. The case's: by temperature, on, off. Whether the SSD counts. The temperatures and speeds of now. |
+| **Lights** | Brightness; the game's colour, still, breathing, flowing, rainbow, or the temperature; the colour of all or of each one, also mixed; speed; whether they move, hold still or go dark in a game; the flash when hurt; how many (RGB OUT). |
+| **Front screen** | On, brightness, upside down, what it shows in a game, when it goes dark, degrees C or F, how long the power button is held. |
+| **Network** | Cable and Wi-Fi: on, address (from the router, or fixed). Wi-Fi: which network, the country. The hub's name; SSH and its password. |
+| **Sound** | A USB sound card if there is one, else HDMI; or always one of them. For all three games. |
+| **Clock** | Time zone, set from the internet. |
 
-Settings that only the kernel or the firmware reads (how many lights there are, the case fans' pin)
-are in `config.txt` and need a restart; the others can change while one looks. All of it goes to
-`hub.env` on HUBDATA, as now.
+What can't be set: the LEDs in the case's fans. On the base Pironman 5 they have no wire of their own,
+and are lit while the fan runs.
+
+### Network
+
+`hub-net` does it: at the start, and after a change only what is different. The menu doesn't wait for
+it. The cable goes before Wi-Fi. `/tmp/hub-net.log` and `/tmp/wifi.log` say what happened.
+
+* **Wi-Fi** is off as it comes. Switched on, the driver is loaded and `wpa_supplicant` started, which
+  `hub-settings` talks to (`wifi.c`). WPA2, WPA3 and open networks; not those with a user name
+  (802.1X), nor WEP. DOOM's multiplayer uses it when no cable is plugged in.
+* **The passwords** are in `wifi.conf` on HUBDATA, readable: whoever has the card or the SSD can read them, as on
+  other systems for the Pi. "Forget it" removes them.
+* **SSH** (development image): root's password is `hub` until one sets another. It should be, before the
+  hub is in a network with strangers.
+* Passwords are typed as on a keyboard with US letters. They can be seen while one types.
+
+### Case fans with a speed of their own (not built)
+
+The case's own fans have two wires, and its board only switches those: on or off, on the minus side
+(Q1, GPIO 6). Fans with four wires (PWM), such as Noctua's NF-A4x10 5V PWM, get their speed from a signal on
+the fourth. The case's fans are 40x40x10 mm, 5 V, 0.1 A; the Noctua is 40x40 as well, a millimetre
+or two thicker, 5 V, 0.07 A. What it would take:
+
+* **Plus and minus** from a 5V and a GND pin of the board's pin header, not from FAN1 and FAN2: with the minus side
+  switched off there, the signal wire would be pulled to 5 V.
+* **The signal** from GPIO 18 (pin 12), for both fans: one of the Pi 5's four pins with a PWM of its own
+  (12, 13, 18, 19), and the case doesn't use it. 25 kHz.
+* **In between a 74AHCT125** (or another chip that makes 5 V out of 3.3): the fan pulls that wire up itself, to
+  3.3 or 5 V, and the Pi's pins are made for 3.3.
+* To see their speed as well: each fan's own wire for that (green on Noctua's; two pulses a turn, open
+  collector) to a free pin, with the Pi's pull-up to 3.3 V.
+* **In the hub**: the PWM in `config.txt`, and `fans.c` using the cooler's curve for them, too.
+
+A three-wire fan doesn't have that signal: its third only tells its speed. It could just be switched on and off, as
+the ones that come with the case.
 
 ## Licences
 
 The games are separate programs side by side, each under its own licence. Half-Life's game code
 is Valve's SDK, "for free only": an image with it in can be given away, not sold. Everyone brings
 their own game files; only DOOM's shareware WAD may come along.
+
+The Wi-Fi chip's firmware is Broadcom's and Cypress's, and may be passed on as it is, as in Raspberry
+Pi OS. `wpa_supplicant` is under the BSD licence, OpenSSL under Apache 2.0.

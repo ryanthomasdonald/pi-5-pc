@@ -11,7 +11,7 @@ HUB_MENU_LICENSE = GPL-2.0+
 HUB_MENU_DEPENDENCIES = libdrm host-pkgconf
 HUB_MENU_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude='/build-*'
 
-# (the hardware layer is Raspberry Half-Life's; hub-setup draws with the menu's screen.c)
+# (the hardware layer is Raspberry Half-Life's; hub-setup and hub-settings draw with the menu's screen.c)
 define HUB_MENU_COPY_SHARED
 	rsync -a --delete $(BR2_EXTERNAL_RASPBERRY_HALF_LIFE_PATH)/../src/platform/ $(@D)/platform/
 	rsync -a --delete $(BR2_EXTERNAL_PI_HUB_PATH)/common/ $(@D)/common/
@@ -30,7 +30,7 @@ endef
 
 define HUB_MENU_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/build/hub-menu $(TARGET_DIR)/usr/bin/hub-menu
-	$(INSTALL) -m 0755 $(@D)/setup/build/hub-setup $(@D)/setup/build/hub-copy \
+	$(INSTALL) -m 0755 $(@D)/setup/build/hub-setup $(@D)/setup/build/hub-settings $(@D)/setup/build/hub-copy \
 		$(@D)/setup/build/hub-clone $(TARGET_DIR)/usr/bin/
 	mkdir -p $(TARGET_DIR)/usr/share/hub/menu
 	$(INSTALL) -m 0644 $(@D)/art/*.pgm $(TARGET_DIR)/usr/share/hub/menu/

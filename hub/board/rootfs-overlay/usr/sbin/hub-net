@@ -1,0 +1,226 @@
+#!/bin/sh
+# hub-net - the network, as the hub's settings say (/run/hub/hub.env): the cable, Wi-Fi, SSH,
+# the clock.
+#
+#   hub-net apply     at start (S40network), and after a change: does only what is different
+#   hub-net joined    Wi-Fi has connected to a network: ask there for an address
+#   hub-net stop
+#
+# What is switched off isn't running: without Wi-Fi there is no driver for it loaded, no program,
+# nothing that could take time from a game. With a network, one that waits for its address
+# to run out (udhcpc), and one that keeps the Wi-Fi connected (wpa_supplicant).
+#
+# udhcpc calls this script back with what it got. What happened is in /tmp/hub-net.log.
+RUN=${HUB_RUN:-/run/hub}
+STATE=$RUN/net
+DRIVER=${HUB_WIFI_DRIVER:-brcmfmac}
+LOG=/tmp/hub-net.log
+CABLE=eth0
+WIFI=wlan0
+RESOLV=${HUB_RESOLV:-/run/resolv.conf}
+[ -r "$RUN/hub.env" ] && . "$RUN/hub.env"
+mkdir -p "$STATE"
+
+log() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"; }
+
+# ---- addresses
+
+# Two ways out: the cable goes first.
+metric() { [ "$1" = $CABLE ] && echo 10 || echo 20; }
+name_servers() {	# name_servers IF [ADDRESS...]
+	dns=$1
+	shift
+	: > "$STATE/$dns.dns"
+	for a in "$@"; do echo "nameserver $a" >> "$STATE/$dns.dns"; done
+	cat "$STATE/$CABLE.dns" "$STATE/$WIFI.dns" 2>/dev/null > "$RESOLV.$$"
+	mv "$RESOLV.$$" "$RESOLV"
+}
+take() {	# take IF ADDRESS/BITS ROUTER NAMESERVER...: this is ours
+	if=$1 address=$2 router=$3
+	shift 3
+	# (if it is the one we have, connections that are open stay open)
+	ip -4 addr show dev "$if" | grep -q " $address " || ip -4 addr flush dev "$if" scope global
+	ip addr replace "$address" broadcast + dev "$if" 2>> "$LOG"
+	[ -n "$router" ] && ip route replace default via "$router" dev "$if" metric "$(metric "$if")" 2>> "$LOG"
+	name_servers "$if" "$@"
+	log "$if: $address, router ${router:-none}, name servers ${*:-none}"
+	clock 9>&- &
+}
+drop() {	# drop IF: no address
+	ip -4 addr flush dev "$1" scope global 2>/dev/null
+	name_servers "$1"
+}
+
+# The clock, from the internet: once. (The Pi 5 keeps the time by itself from then on, for as
+# long as it has power or a clock battery.)
+clock() {
+	[ "${HUB_CLOCK_NET:-1}" = 1 ] && [ ! -e "$STATE/clock" ] || return
+	mkdir "$STATE/clock.busy" 2>/dev/null || return	# (one at a time)
+	if timeout 60 ntpd -n -q -p "${HUB_CLOCK_FROM:-pool.ntp.org}" > /tmp/clock.log 2>&1; then
+		: > "$STATE/clock"
+		hwclock -w -u >> /tmp/clock.log 2>&1
+		log "clock: set"
+	fi
+	rmdir "$STATE/clock.busy"
+}
+
+# ---- one connection
+
+ends() {	# ends NAME: the program in NAME.pid, and waits until it has
+	pid=$(cat "$STATE/$1.pid" 2>/dev/null)
+	[ -n "$pid" ] || return
+	kill "$pid" 2>/dev/null
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		kill -0 "$pid" 2>/dev/null || break
+		sleep 0.1
+	done
+	: > "$STATE/$1.pid"
+}
+address() {	# address IF FIXED ROUTER NAMESERVERS: fixed, or asks for one
+	ends "$1"
+	if [ -n "$2" ]; then
+		case $2 in */*) ;; *) set -- "$1" "$2/24" "$3" "$4" ;; esac
+		# shellcheck disable=SC2046 # (several name servers)
+		take "$1" "$2" "$3" $(echo "$4" | tr ',' ' ')
+		return
+	fi
+	drop "$1"
+	# (on Wi-Fi it asks again sooner: what it asked before the connection was there is lost)
+	again=20
+	[ "$1" = $WIFI ] && again=4
+	udhcpc -f -i "$1" -s "$0" -t 4 -T 1 -A $again -x hostname:"$(hostname)" 9>&- > /dev/null 2>&1 &
+	echo $! > "$STATE/$1.pid"
+}
+# Is this what is running already? Remembers it if not.
+same() {	# same NAME WHAT
+	[ "$(cat "$STATE/$1.is" 2>/dev/null)" = "$2" ] && return
+	echo "$2" > "$STATE/$1.is"
+	return 1
+}
+forget() { : > "$STATE/$1.is"; }	# forget NAME: whatever comes next is different
+
+cable() {
+	[ -d /sys/class/net/$CABLE ] || return
+	same cable "${HUB_CABLE:-1} $HUB_CABLE_ADDRESS $HUB_CABLE_ROUTER $HUB_CABLE_DNS $(hostname)" && return
+	if [ "${HUB_CABLE:-1}" = 1 ]; then
+		log "cable: on"
+		ip link set $CABLE up
+		address $CABLE "$HUB_CABLE_ADDRESS" "$HUB_CABLE_ROUTER" "$HUB_CABLE_DNS"
+	else
+		log "cable: off"
+		ends $CABLE
+		drop $CABLE
+		ip link set $CABLE down
+	fi
+}
+
+wifi_off() {
+	ends $WIFI
+	ends wpa
+	drop $WIFI
+	# (brcmfmac has a helper for each maker of the chip)
+	for m in brcmfmac-wcc brcmfmac-cyw brcmfmac-bca "$DRIVER"; do
+		grep -q "^$(echo "$m" | tr - _) " /proc/modules && modprobe -r "$m" 2>> "$LOG"
+	done
+}
+wifi() {
+	if [ "${HUB_WIFI:-0}" != 1 ]; then
+		same wifi off && return
+		log "wifi: off"
+		wifi_off
+		return
+	fi
+	if ! same wifi "on $HUB_WIFI_COUNTRY" || [ ! -d /sys/class/net/$WIFI ]; then
+		log "wifi: on, country ${HUB_WIFI_COUNTRY:-not set}"
+		ends $WIFI
+		ends wpa
+		# (etc/modprobe.d/hub.conf keeps it from being loaded by itself)
+		modprobe "$DRIVER" 2>> "$LOG"
+		i=0
+		while [ ! -d /sys/class/net/$WIFI ] && [ $i -lt 50 ]; do
+			sleep 0.1
+			i=$((i + 1))
+		done
+		if [ ! -d /sys/class/net/$WIFI ]; then
+			log "wifi: there is none"
+			forget wifi
+			return
+		fi
+		# Ours, then the networks that are known (wpa_supplicant changes this file itself
+		# when hub-settings tells it to)
+		(
+			umask 077
+			{
+				echo "ctrl_interface=/run/wpa_supplicant"
+				echo "update_config=1"
+				echo "sae_pwe=2"
+				[ -n "$HUB_WIFI_COUNTRY" ] && echo "country=$HUB_WIFI_COUNTRY"
+				grep -v -E '^(ctrl_interface|update_config|sae_pwe|country)=' "$RUN/wifi.conf" 2>/dev/null
+			} > "$RUN/wifi.conf.new"
+			mv "$RUN/wifi.conf.new" "$RUN/wifi.conf"
+		)
+		ip link set $WIFI up
+		# (it sleeps between packets otherwise, up to 0.1 s: that is for batteries)
+		iw dev $WIFI set power_save off 2>> "$LOG"
+		wpa_supplicant -i $WIFI -D nl80211 -c "$RUN/wifi.conf" 9>&- > /tmp/wifi.log 2>&1 &
+		echo $! > "$STATE/wpa.pid"
+		forget wifi-address
+	fi
+	same wifi-address "a $HUB_WIFI_ADDRESS $HUB_WIFI_ROUTER $HUB_WIFI_DNS $(hostname)" && return
+	address $WIFI "$HUB_WIFI_ADDRESS" "$HUB_WIFI_ROUTER" "$HUB_WIFI_DNS"
+}
+
+ssh_server() {	# (not in a release image)
+	[ -x /usr/share/hub/ssh ] || return
+	same ssh "${HUB_SSH:-1}" && return
+	[ "${HUB_SSH:-1}" = 1 ] && what=start || what=stop
+	/usr/share/hub/ssh "$what" 9>&- >> "$LOG" 2>&1
+}
+
+# ----
+
+case $1 in
+apply)
+	exec 9> "$STATE/lock"
+	flock 9
+	hostname "${HUB_NAME:-pi-hub}"
+	ip link set lo up
+	# (an unplugged cable is no way out)
+	echo 1 > /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown 2>/dev/null
+	cable
+	wifi
+	ssh_server
+	;;
+joined)
+	exec 9> "$STATE/lock"
+	flock 9
+	address $WIFI "$HUB_WIFI_ADDRESS" "$HUB_WIFI_ROUTER" "$HUB_WIFI_DNS"
+	;;
+stop)
+	exec 9> "$STATE/lock"
+	flock 9
+	[ "$(cat "$STATE/wifi.is" 2>/dev/null)" = off ] || wifi_off
+	ends $CABLE
+	drop $CABLE
+	forget cable
+	forget wifi
+	forget wifi-address
+	;;
+
+# from udhcpc
+bound|renew)
+	# shellcheck disable=SC2154,SC2086 # (these come from it; several routers, name servers)
+	take "$interface" "$ip/${mask:-24}" "${router%% *}" $dns
+	;;
+deconfig)
+	# shellcheck disable=SC2154
+	drop "$interface"
+	;;
+leasefail|nak)
+	;;
+*)
+	echo "usage: hub-net apply|joined|stop" >&2
+	exit 2
+	;;
+esac
+exit 0

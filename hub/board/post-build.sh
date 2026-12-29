@@ -57,15 +57,22 @@ version "${HUB}" > "${TARGET_DIR}/etc/hub-version"
 version "${GAMES}/doom" > "${TARGET_DIR}/etc/rdoom-version"
 version "${GAMES}/quake" > "${TARGET_DIR}/etc/rquake-version"
 version "${GAMES}/half-life" > "${TARGET_DIR}/etc/rhl-version"
-# "Release" to these two means no login on the TV when the game is quit: back to the menu
+# "Release" to these means no login on the TV when the game is quit: back to the menu
 echo hub > "${TARGET_DIR}/etc/rquake-release"
 echo hub > "${TARGET_DIR}/etc/rhl-release"
 
-# A release image has no login (configs/release.fragment). DOOM's marker only then: its
-# rdoom-net takes the whole network down with it, and SSH.
+# (and so does DOOM's)
+echo hub > "${TARGET_DIR}/etc/rdoom-release"
+# The network is the hub's (usr/sbin/hub-net), which starts and stops SSH as well.
+rm -f "${TARGET_DIR}/etc/network/interfaces"
+if [ -e "${TARGET_DIR}/etc/init.d/S50dropbear" ]; then
+	mv "${TARGET_DIR}/etc/init.d/S50dropbear" "${SHARE}/ssh"
+fi
+# Of the Wi-Fi chips' firmware, what the Pi 5's needs
+find "${TARGET_DIR}/lib/firmware/brcm" "${TARGET_DIR}/lib/firmware/cypress" \
+	\( -type f -o -type l \) ! -name '*43455*' -delete
+
+# A release image has no login (configs/release.fragment)
 if ! grep -q '^BR2_TARGET_ENABLE_ROOT_LOGIN=y' "${BR2_CONFIG}"; then
 	sed -i '/::respawn:\/sbin\/getty /d' "${TARGET_DIR}/etc/inittab"
-	echo release > "${TARGET_DIR}/etc/rdoom-release"
-else
-	rm -f "${TARGET_DIR}/etc/rdoom-release"
 fi

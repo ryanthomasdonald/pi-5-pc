@@ -180,7 +180,9 @@ static void find(void)
         if (into)
             snprintf(t, sizeof(t), "%s/%s", into, n);
         else if (!strcasecmp(n, "hub.env") || !strcasecmp(n, "rdoom.env") ||
-                 !strcasecmp(n, "rquake.env") || !strcasecmp(n, "rhl.env"))
+                 !strcasecmp(n, "rquake.env") || !strcasecmp(n, "rhl.env") ||
+                 /* (passwords: from the hub's own card to its SSD, not from somebody's stick) */
+                 (!C.stick && (!strcasecmp(n, "wifi.conf") || !strcasecmp(n, "login"))))
             snprintf(t, sizeof(t), "%s", n);
         else
             continue;

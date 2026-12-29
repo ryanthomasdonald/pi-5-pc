@@ -59,3 +59,39 @@ index 75c40b6..9e0e8ca 100755
  Raspberry DOOM: your games
  
  Put your WADs (DOOM.WAD, DOOM2.WAD, add-ons and their folders) in the
+diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net
+--- a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net
++++ b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net
+@@ -15,6 +15,14 @@
+ # link-local address is added there.
+ 
+ IF=${interface:-${RDOOM_NET_IF:-eth0}}
++# In the game hub the network is the hub's, and stays on: this only adds an address there. On the
++# cable, or without one on the Wi-Fi.
++HUB=
++if [ -x /usr/sbin/hub-net ]; then
++	HUB=1
++	[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" != 1 ] && [ -z "${interface:-}" ] &&
++		[ "$(cat /sys/class/net/wlan0/carrier 2>/dev/null)" = 1 ] && IF=wlan0
++fi
+ RUN=${RDOOM_NET_RUN:-/run/rdoom-net}
+ 
+ # (one at a time: leaving Multiplayer and coming straight back)
+@@ -35,7 +43,7 @@
+ 		zcip -f "$IF" "$0" >/dev/null 2>&1 9>&- &
+ 		echo $! > "$RUN/zcip.pid"
+ 	fi
+-	if [ -e /etc/rdoom-release ] && ! alive "$RUN/udhcpc.pid"; then
++	if [ -z "$HUB" ] && ! alive "$RUN/udhcpc.pid"; then
+ 		udhcpc -f -t 5 -T 2 -A 10 -S -i "$IF" -s "$0" >/dev/null 2>&1 9>&- &
+ 		echo $! > "$RUN/udhcpc.pid"
+ 	fi
+@@ -45,7 +53,7 @@
+ 		[ -r "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
+ 		rm -f "$RUN/$p.pid"
+ 	done
+-	if [ -e /etc/rdoom-release ]; then
++	if [ -z "$HUB" ]; then
+ 		ip addr flush dev "$IF"
+ 		ip link set "$IF" down
+ 	else

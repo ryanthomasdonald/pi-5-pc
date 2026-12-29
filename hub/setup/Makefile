@@ -1,4 +1,4 @@
-# hub-setup (the pages about drives), hub-copy and hub-clone (the work).
+# hub-setup (the pages about drives), hub-copy and hub-clone (the work); hub-settings.
 #
 #   make                 for the Pi (needs libdrm)
 #   make VIDEO=ppm       hub-setup for a PC: draws into picture files, keys from RHL_FAKE_INPUT
@@ -11,7 +11,7 @@ COMMON ?= ../common
 MENU ?= ../menu
 BUILD ?= build-$(VIDEO)
 
-SRCS := setup.c $(MENU)/screen.c $(PLATFORM)/scale.c $(PLATFORM)/present_queue.c $(PLATFORM)/video_$(VIDEO).c
+SRCS := $(MENU)/screen.c $(PLATFORM)/scale.c $(PLATFORM)/present_queue.c $(PLATFORM)/video_$(VIDEO).c
 ifeq ($(VIDEO),drm)
 SRCS += $(PLATFORM)/input_evdev.c $(PLATFORM)/motion.c
 DRM_CFLAGS := $(shell $(PKG_CONFIG) --cflags libdrm)
@@ -21,11 +21,19 @@ SRCS += $(PLATFORM)/input_script.c
 endif
 override CFLAGS += -std=gnu11 -Wall -Wextra
 
-all: $(BUILD)/hub-setup $(BUILD)/hub-copy $(BUILD)/hub-clone
+HEADERS := $(wildcard *.h $(MENU)/*.h $(COMMON)/*.h $(PLATFORM)/*.h)
+WITH = $(CC) $(CFLAGS) $(DRM_CFLAGS) -I$(MENU) -I$(COMMON) -I$(PLATFORM) $(LDFLAGS)
 
-$(BUILD)/hub-setup: $(SRCS) $(wildcard $(MENU)/*.h $(COMMON)/*.h $(PLATFORM)/*.h)
+all: $(BUILD)/hub-setup $(BUILD)/hub-settings $(BUILD)/hub-copy $(BUILD)/hub-clone
+
+$(BUILD)/hub-setup: setup.c $(SRCS) $(HEADERS)
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $(DRM_CFLAGS) -I$(MENU) -I$(COMMON) -I$(PLATFORM) $(LDFLAGS) $(SRCS) -o $@ $(LIBS) -lm -lpthread
+	$(WITH) setup.c $(SRCS) -o $@ $(LIBS) -lm -lpthread
+
+SETTINGS := settings.c wifi.c $(COMMON)/settings.c $(COMMON)/sensors.c
+$(BUILD)/hub-settings: $(SETTINGS) $(SRCS) $(HEADERS)
+	mkdir -p $(BUILD)
+	$(WITH) $(SETTINGS) $(SRCS) -o $@ $(LIBS) -lm -lpthread
 
 $(BUILD)/hub-copy: copy.c
 	mkdir -p $(BUILD)

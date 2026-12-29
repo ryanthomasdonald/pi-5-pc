@@ -1,6 +1,7 @@
 /* machine.c - see machine.h. */
 #include "machine.h"
 #include "disks.h"
+#include "sensors.h"
 
 #include <arpa/inet.h>
 #include <glob.h>
@@ -37,12 +38,6 @@ static long value(sensor *s)
         v = -1;
     fclose(f);
     return v;
-}
-
-static int degrees(sensor *s)
-{
-    long v = value(s);
-    return v < 0 ? -1 : (int)((v + 500) / 1000);
 }
 
 /* How busy the processor was since the last time, in percent. */
@@ -99,32 +94,25 @@ static int mounted(const char *path)
 
 void machine_read(hub_state *s)
 {
-    static sensor cpu = { "/sys/class/thermal/thermal_zone0/temp", "" },
-                  fan = { "/sys/devices/platform/cooling_fan/hwmon/*/fan1_input", "" },
-                  ssd = { "/sys/class/nvme/nvme0/hwmon*/temp1_input", "" };
-    static time_t asked;
-    static int ssd_temp = -1;
+    static sensor fan = { "/sys/devices/platform/cooling_fan/hwmon/*/fan1_input", "" };
     static char disk[32];
+    float cpu, ssd;
     if (!disk[0])
         disk_find(DISK_ROOT, disk);
     struct statvfs v;
     time_t t = time(NULL);
 
-    s->cpu_temp = degrees(&cpu);
+    sensors_warmth(&cpu, &ssd);
+    s->cpu_temp = cpu < 0 ? -1 : (int)(cpu + 0.5f);
+    s->ssd_temp = ssd < 0 ? -1 : (int)(ssd + 0.5f);
     s->fan_rpm = (int)value(&fan);
     s->cpu_load = load();
     s->ssd_size_gb = 0;
     s->on_ssd = !strncmp(disk, "nvme", 4);
-    /* (the drive itself is asked for this: not every second) */
-    if (s->on_ssd && (t < asked || t - asked >= 10)) {
-        asked = t;
-        ssd_temp = degrees(&ssd);
-    }
     if (mounted("/data") && statvfs("/data", &v) == 0) {
         s->ssd_size_gb = (int)(v.f_blocks * (unsigned long long)v.f_frsize / 1000000000);
         s->ssd_used_gb = (int)((v.f_blocks - v.f_bfree) * (unsigned long long)v.f_frsize / 1000000000);
     }
-    s->ssd_temp = ssd_temp;
     address(s->ip, sizeof(s->ip));
     /* a Pi that lost its power and has no clock battery starts in 1970: no time then */
     s->clock[0] = 0;

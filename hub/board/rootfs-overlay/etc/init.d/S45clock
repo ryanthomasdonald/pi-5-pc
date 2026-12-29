@@ -1,8 +1,0 @@
-#!/bin/sh
-# S45clock - sets the clock from the internet, once, in the background (development image:
-# a release has no network at start-up). The Pi 5 keeps the time by itself from then on, for
-# as long as it has power or a clock battery.
-[ "$1" = start ] || exit 0
-grep -q '^iface eth0' /etc/network/interfaces 2>/dev/null || exit 0
-( ntpd -n -q -p pool.ntp.org && hwclock -w -u ) > /tmp/clock.log 2>&1 &
-exit 0

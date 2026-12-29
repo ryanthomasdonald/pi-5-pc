@@ -15,12 +15,10 @@ boot_delay=0
 # vc4hdmi0 and vc4hdmi1) comes with it.
 dtoverlay=vc4-kms-v3d
 
-# Bluetooth and Wi-Fi are unused (keyboard and mouse are USB, networking
-# is Ethernet): switch them off, which also removes their firmware errors
-# from the boot log. (The serial console is on the Pi 5's own UART
-# connector, ttyAMA10.)
+# Bluetooth is unused (keyboard and mouse are USB): off, which also removes its firmware errors
+# from the boot log. Wi-Fi is there, but nothing of it runs until it is switched on in the hub's
+# settings. (The serial console is on the Pi 5's own UART connector, ttyAMA10.)
 dtoverlay=disable-bt
-dtoverlay=disable-wifi
 
 # The M.2 slot (or any other SSD on the PCIe connector), at the speed the Pi 5 is made for.
 dtparam=pciex1
@@ -28,9 +26,10 @@ dtparam=pciex1
 # The Pironman 5 case (docs/HUB.md). Without it these do nothing: they only claim GPIO 2, 3
 # (the front screen, I2C), 6 (its two fans, on or off) and 10 (its four lights).
 dtparam=i2c_arm=on,i2c_arm_baudrate=400000
-dtoverlay=ws2812-pio,gpio=10,num_leds=4
-# The case fans start at this temperature (60000: 60 degrees C) and stop 10 degrees below.
-# The cooler's own fan is the Pi's: from 50 degrees, faster as it gets warmer.
+# (The case has four lights. 64: room for more on its RGB OUT, see the hub's settings.)
+dtoverlay=ws2812-pio,gpio=10,num_leds=64
+# The fans follow the hub's settings (hub-panel). This is what the kernel does until that runs, and
+# if it ever stops: the case's start at 60 degrees C, the cooler's at 50.
 dtoverlay=gpio-fan,gpiopin=6,temp=60000
 
 # Raspberry Pi Touch Display 2, 10.1" (Ilitek ILI79600, 1200x1920 portrait,

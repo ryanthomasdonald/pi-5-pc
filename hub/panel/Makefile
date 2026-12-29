@@ -3,7 +3,8 @@ CFLAGS ?= -O2 -g
 COMMON ?= ../common
 override CFLAGS += -std=gnu11 -Wall -Wextra -I$(COMMON)
 BUILD ?= build
-SRCS = main.c panel.c pages.c face.c frame.c ssd1306.c lights.c button.c machine.c $(COMMON)/games.c $(COMMON)/disks.c
+SRCS = main.c panel.c pages.c face.c frame.c ssd1306.c lights.c fans.c button.c machine.c \
+	$(COMMON)/games.c $(COMMON)/disks.c $(COMMON)/settings.c $(COMMON)/sensors.c
 
 $(BUILD)/hub-panel: $(SRCS) $(wildcard *.h $(COMMON)/*.h)
 	mkdir -p $(BUILD)

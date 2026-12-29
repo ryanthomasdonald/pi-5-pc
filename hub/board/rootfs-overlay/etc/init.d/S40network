@@ -1,0 +1,8 @@
+#!/bin/sh
+# S40network - the network, as the hub's settings say (usr/sbin/hub-net). In the background: the
+# menu doesn't wait for it.
+case $1 in
+start) /usr/sbin/hub-net apply > /dev/null 2>&1 & ;;
+stop) /usr/sbin/hub-net stop ;;
+esac
+exit 0

@@ -1,0 +1,71 @@
+#!/bin/sh
+# hub-env - the hub's settings, between HUBDATA and memory.
+#
+#   hub-env load    at start (inittab): /data/hub.env and wifi.conf to /run/hub. Everything reads
+#                   them there, and hub-settings changes them there, so that a change shows at once
+#   hub-env save    and back, when hub-settings is done with a page
+#   hub-env login   a new password for root, from standard input (for SSH)
+#
+# On HUBDATA: hub.env (settings), wifi.conf (networks and their passwords), login (root's password,
+# scrambled). Never fatal; what happened is in /tmp/hub-env.log.
+DATA=${HUB_DATA:-/data}
+RUN=${HUB_RUN:-/run/hub}
+FILES=${HUB_FILES:-/usr/share/hub/data}
+SHADOW=${HUB_SHADOW:-/etc/shadow}
+[ -t 2 ] || exec 2>> /tmp/hub-env.log
+umask 077
+
+# HUBDATA is only writable for as long as this takes.
+writable() { mountpoint -q "$DATA" && mount -o "remount,$1" "$DATA"; }
+# (all of it or nothing: the power may go at any moment)
+keep() {	# keep FROM TO
+	cmp -s "$1" "$2" && return
+	cp "$1" "$2.new" && sync && mv -f "$2.new" "$2" && sync
+}
+use_login() {	# root's password from this line of a file, instead of the image's
+	read -r hash < "$1" || return
+	case $hash in \$6\$*) ;; *) return ;; esac
+	mountpoint -q "$SHADOW" && umount "$SHADOW"
+	awk -F: -v OFS=: -v hash="$hash" '$1 == "root" { $2 = hash } { print }' "$SHADOW" > "$RUN/shadow" &&
+		mount --bind "$RUN/shadow" "$SHADOW"
+}
+
+case $1 in
+load)
+	mkdir -p "$RUN"
+	chmod 755 "$RUN"
+	# Settings files are shell code: one with a syntax error would stop whoever reads it.
+	# (Editors on Windows add a carriage return to each line: dropped.)
+	tr -d '\r' < "$DATA/hub.env" > "$RUN/hub.env.new"
+	if [ ! -s "$RUN/hub.env.new" ] || ! sh -n "$RUN/hub.env.new"; then
+		echo "hub.env is missing or has a syntax error: using the built-in one" >&2
+		cp "$FILES/hub.env" "$RUN/hub.env.new"
+	fi
+	mv "$RUN/hub.env.new" "$RUN/hub.env"
+	if [ -r "$DATA/wifi.conf" ]; then
+		tr -d '\r' < "$DATA/wifi.conf" > "$RUN/wifi.conf"
+	fi
+	[ -r "$DATA/login" ] && use_login "$DATA/login"
+	;;
+save)
+	writable rw || exit 1
+	if [ -r "$DATA/hub.env" ] && ! tr -d '\r' < "$DATA/hub.env" | sh -n; then
+		cp "$DATA/hub.env" "$DATA/hub.env.bad"	# (somebody's work, even so)
+	fi
+	keep "$RUN/hub.env" "$DATA/hub.env"
+	[ -r "$RUN/wifi.conf" ] && keep "$RUN/wifi.conf" "$DATA/wifi.conf"
+	[ -r "$RUN/login" ] && keep "$RUN/login" "$DATA/login"
+	cmp -s "$RUN/hub.env" "$DATA/hub.env"
+	ok=$?
+	writable ro
+	exit $ok
+	;;
+login)
+	mkpasswd -m sha512 -P 0 > "$RUN/login" && use_login "$RUN/login"
+	;;
+*)
+	echo "usage: hub-env load|save|login" >&2
+	exit 2
+	;;
+esac
+exit 0

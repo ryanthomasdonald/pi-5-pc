@@ -9,6 +9,7 @@ typedef struct {
     /* the machine; negative or empty: not known, and left out */
     char clock[8], ip[24];
     int cpu_temp, cpu_load, fan_rpm;
+    int fahrenheit;             /* how to show temperatures (they are in C here) */
     int ssd_temp, ssd_used_gb, ssd_size_gb; /* where the games are: */
     int on_ssd;                             /* ...an SSD, or a card */
     /* the menu */

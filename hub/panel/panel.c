@@ -20,11 +20,14 @@
 #define _GNU_SOURCE
 #include "panel.h"
 #include "button.h"
+#include "fans.h"
 #include "games.h"
 #include "hub_status.h"
 #include "lights.h"
 #include "machine.h"
 #include "pages.h"
+#include "sensors.h"
+#include "settings.h"
 #include "ssd1306.h"
 
 #include <dirent.h>
@@ -37,6 +40,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -49,7 +53,7 @@ typedef enum { AT_START, AT_MENU, AT_SETUP, AT_GAME, AT_END } mode;
 
 static struct {
     /* settings */
-    int screen_on, flip, bright, sleep_min;
+    int screen_on, flip, bright, sleep_min, in_games;
     double hold_s;
     const char *data, *file;
     /* the parts */
@@ -57,6 +61,7 @@ static struct {
     int has_screen, button_fd, watch_fd;
     button btn;
     lights lit;
+    fans fan;
     faces marine;
     /* what goes on */
     mode at;
@@ -83,18 +88,6 @@ static double now(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec + t.tv_nsec / 1e9;
-}
-
-static int number(const char *name, int otherwise)
-{
-    const char *e = getenv(name);
-    return e && *e ? atoi(e) : otherwise;
-}
-
-static const char *text(const char *name, const char *otherwise)
-{
-    const char *e = getenv(name);
-    return e && *e ? e : otherwise;
 }
 
 /* ---- what goes on ---- */
@@ -197,7 +190,7 @@ static int follow(double t)
  * launchers: those would be gone at once, and the game with them.) */
 static int end_games(void)
 {
-    static const char *const names[] = { "hub-menu", "hub-setup", "rdoom", "rdoom-loader", "rquake", "xash3d" };
+    static const char *const names[] = { "hub-menu", "hub-setup", "hub-settings", "rdoom", "rdoom-loader", "rquake", "xash3d" };
     int found = 0;
     DIR *d = opendir("/proc");
     if (!d)
@@ -249,10 +242,11 @@ static const char *page_now(double t)
     if (P.at == AT_SETUP)
         return "setup";
     if (P.at == AT_MENU) {
-        int first = t - P.touched < MENU_S && P.game[0] ? 0 : 1;
+        int first = !strcmp(P.game, "settings-open") ? 2    /* (what one is just setting) */
+                  : t - P.touched < MENU_S && P.game[0] ? 0 : 1;
         return at_menu[P.turned < 0 ? first : P.turned % 3];
     }
-    int turned = P.turned < 0 ? 0 : P.turned % 3;
+    int turned = P.turned < 0 ? P.in_games : P.turned % 3;
     return turned == 1 ? "machine" : turned == 2 ? "home" : P.game;
 }
 
@@ -261,7 +255,8 @@ static void turn(double t)
 {
     if (!P.dark) {
         if (P.turned < 0)       /* from the one that is on now */
-            P.turned = P.at == AT_MENU && !strcmp(page_now(t), "home") ? 1 : 0;
+            P.turned = P.at == AT_GAME ? P.in_games : !strcmp(page_now(t), "home") ? 1
+                     : P.at == AT_MENU && !strcmp(page_now(t), "machine") ? 2 : 0;
         P.turned++;
     }
     P.touched = t;
@@ -271,7 +266,8 @@ static void draw(double t)
 {
     static const struct { const char *id, *name; } titles[] = {
         { "doom", "DOOM" }, { "quake", "QUAKE" }, { "half-life", "HALF-LIFE" },
-        { "usb", "USB STICK" }, { "ssd", "INSTALL" }, { "off", "SHUT DOWN" } };
+        { "usb", "USB STICK" }, { "ssd", "INSTALL" }, { "settings", "SETTINGS" },
+        { "off", "SHUT DOWN" } };
     hub_state *s = &P.state;
     frame f;
     fr_clear(&f);
@@ -286,7 +282,7 @@ static void draw(double t)
                               P.hurt != 0);
         s->seconds = (int)(t - P.since);
         s->selected[0] = 0;
-        for (int i = 0; i < 6; i++)
+        for (size_t i = 0; i < sizeof(titles) / sizeof(titles[0]); i++)
             if (!strcmp(P.game, titles[i].id)) {
                 strcpy(s->selected, titles[i].name);
                 s->not_a_game = i >= NGAMES;
@@ -317,7 +313,7 @@ static void find_screen(void)
 {
     if (P.has_screen || !P.screen_on)
         return;
-    if (ssd_open(&P.screen, text("HUB_OLED_BUS", "/dev/i2c-1"), 0x3C))
+    if (ssd_open(&P.screen, setting_of("HUB_OLED_BUS", "/dev/i2c-1"), 0x3C))
         return;
     if (ssd_init(&P.screen, P.flip)) {
         ssd_close(&P.screen);
@@ -330,50 +326,71 @@ static void find_screen(void)
 
 /* ---- the lights ---- */
 
-static void light(double t)
+static void light(float warm, float dt)
 {
     static const struct { const char *id; colour c; } theme[] = {
         { "doom", { 1, 0.10f, 0.02f } }, { "quake", { 0.85f, 0.42f, 0.12f } },
         { "half-life", { 1, 0.42f, 0 } } };
     colour c = { 0.45f, 0.45f, 0.6f };
-    if (P.at == AT_END || P.dark)
-        c = (colour){ 0, 0, 0 };
-    else
-        for (int i = 0; i < 3; i++)
-            if (!strcmp(P.game, theme[i].id))
-                c = theme[i].c;
-    if (P.at == AT_GAME && P.state.health == 0)
-        c = (colour){ 0.25f, 0, 0 };    /* dead */
-    /* they breathe in the menu, and hold still in a game */
-    lights_set(&P.lit, c, P.at == AT_MENU ? 0.6f : 0, t);
+    for (int i = 0; i < 3; i++)
+        if (!strcmp(P.game, theme[i].id))
+            c = theme[i].c;
+    lights_set(&P.lit, P.at == AT_END || P.dark ? L_DARK : P.at != AT_GAME ? L_IN_MENU
+                       : P.state.health == 0 ? L_DEAD : L_IN_GAME, c, warm, dt);
 }
 
 /* ---- */
 
+/* The settings, from hub.env: at the start, and each time that somebody changed them. */
+static void read_settings(void)
+{
+    const char *in_games, *zone;
+    int on = P.screen_on, flip = P.flip;
+    settings_read(SETTINGS_NOW);
+    P.screen_on = setting_int("HUB_SCREEN", 1);
+    P.flip = setting_int("HUB_SCREEN_FLIP", 0);
+    P.bright = setting_int("HUB_SCREEN_BRIGHTNESS", 80);
+    P.bright = P.bright < 1 ? 1 : P.bright > 100 ? 100 : P.bright;
+    P.sleep_min = setting_int("HUB_SCREEN_SLEEP", 10);
+    in_games = setting_of("HUB_SCREEN_GAMES", "game");
+    P.in_games = !strcmp(in_games, "machine") ? 1 : !strcmp(in_games, "clock") ? 2 : 0;
+    P.state.fahrenheit = !strcmp(setting_of("HUB_TEMPERATURE", "C"), "F");
+    P.hold_s = setting_int("HUB_HOLD_MS", 2000) / 1000.0;
+    zone = setting_of("HUB_TZ", "UTC0");
+    setenv("TZ", zone, 1);
+    tzset();
+    if (P.has_screen && (!P.screen_on || flip != P.flip)) {
+        if (!P.screen_on)
+            ssd_power(&P.screen, 0);
+        ssd_close(&P.screen);           /* (find_screen sets it up again) */
+        P.has_screen = 0;
+    }
+    if (on != P.screen_on || flip != P.flip)
+        find_screen();
+    set_brightness();
+}
+
 static void open_parts(void)
 {
-    P.screen_on = number("HUB_SCREEN", 1);
-    P.flip = number("HUB_SCREEN_FLIP", 0);
-    P.bright = number("HUB_SCREEN_BRIGHTNESS", 80);
-    P.bright = P.bright < 1 ? 1 : P.bright > 100 ? 100 : P.bright;
-    P.sleep_min = number("HUB_SCREEN_SLEEP", 10);
-    P.hold_s = number("HUB_HOLD_MS", 2000) / 1000.0;
-    P.data = text("HUB_DATA", "/data");
-    P.file = text("HUB_SCREEN_FILE", NULL);
+    P.data = setting_of("HUB_DATA", "/data");
+    P.file = setting_of("HUB_SCREEN_FILE", NULL);
     P.turned = -1;
     P.at = AT_START;
     P.state = (hub_state){ .health = -1, .armour = -1, .ammo = -1, .fps = -1, .cd_track = -1 };
     P.status_fd = -1;
-    faces_load(&P.marine, text("HUB_WAD", "/usr/share/hub/doom/doom1.wad"));
+    read_settings();
+    faces_load(&P.marine, setting_of("HUB_WAD", "/usr/share/hub/doom/doom1.wad"));
     count_games();
-    lights_open(&P.lit, text("HUB_LEDS", "/dev/leds0"), number("HUB_LIGHTS", 40));
+    lights_open(&P.lit, setting_of("HUB_LEDS", "/dev/leds0"));
+    fans_open(&P.fan);
     P.button_fd = button_open();
     P.watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (P.watch_fd >= 0)
         inotify_add_watch(P.watch_fd, HUB_RUN, IN_CLOSE_WRITE | IN_MOVED_TO);
     find_screen();
-    fprintf(stderr, "panel: screen %s, lights %s, button %s\n", P.has_screen ? "yes" : "no",
-            P.lit.fd >= 0 ? "yes" : "no", P.button_fd >= 0 ? "yes" : "no");
+    fprintf(stderr, "panel: screen %s, lights %s, button %s, cooler's fan %s, case fans %s\n",
+            P.has_screen ? "yes" : "no", P.lit.fd >= 0 ? "yes" : "no", P.button_fd >= 0 ? "yes" : "no",
+            P.fan.pwm[0] ? "yes" : "no", P.fan.case_pwm[0] ? "yes" : "no");
 }
 
 int panel_run(void)
@@ -384,7 +401,9 @@ int panel_run(void)
     open_parts();
     sched_setscheduler(0, SCHED_IDLE, &idle);
 
-    double before = now(), drawn = 0, looked = 0, tried = before;
+    double before = now(), drawn = 0, looked = 0, tried = before, cooled = 0;
+    float warm = -1, ssd = -1;
+    struct stat settings = { 0 }, seen;
     int changed = 1;
     while (!stop) {
         double t = now();
@@ -415,6 +434,18 @@ int panel_run(void)
         if (news && !P.leaving) {
             looked = t;
             look(t);
+            if (stat(SETTINGS_NOW, &seen) == 0 &&
+                (seen.st_ino != settings.st_ino || seen.st_mtim.tv_nsec != settings.st_mtim.tv_nsec)) {
+                if (settings.st_ino) {  /* (not the first time: they are read already) */
+                    read_settings();
+                    lights_settings(&P.lit);
+                    fans_settings(&P.fan);
+                    cooled = 0;
+                    P.touched = t;
+                    changed = 1;
+                }
+                settings = seen;
+            }
         }
         if (was != P.at || strcmp(game, P.game)) {
             changed = 1;
@@ -456,17 +487,25 @@ int panel_run(void)
             draw(t);
             changed = 0;
         }
-        light(t);
+        if (t - cooled >= 0.95) {
+            sensors_warmth(&warm, &ssd);
+            fans_step(&P.fan, warm, ssd, cooled ? (float)(t - cooled) : 1);
+            cooled = t;
+        }
+        light(warm, (float)(t - before));
         int moving = lights_step(&P.lit, (float)(t - before));
         before = t;
 
         struct pollfd wait[2] = { { P.button_fd, POLLIN, 0 }, { P.watch_fd, POLLIN, 0 } };
         int tells = P.at == AT_GAME && P.was.magic == HUB_STATUS_MAGIC;
-        poll(wait, 2, moving ? 33 : P.btn.since ? 50 : tells || changed ? 100 : 1000);
+        /* (an effect that goes on in a game: with what the panel wakes up for anyway) */
+        poll(wait, 2, moving ? (P.at == AT_GAME && P.lit.games == L_GAMES_MOVING ? 100 : 33)
+                      : P.btn.since ? 50 : tells || changed ? 100 : 1000);
     }
     /* the end: all dark, or they would stay as they are for as long as there is power */
     if (P.has_screen)
         ssd_power(&P.screen, 0);
+    fans_close(&P.fan);
     if (P.lit.fd >= 0) {
         P.lit.strength = 0;
         P.lit.known = 0;

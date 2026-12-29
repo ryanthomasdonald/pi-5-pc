@@ -1,4 +1,5 @@
 # pkill, for a look around over SSH (hub-launch does without it)
 CONFIG_PKILL=y
-# etc/init.d/S45clock
+# usr/sbin/hub-net: the clock from the internet
 CONFIG_NTPD=y
+CONFIG_TIMEOUT=y

@@ -1,6 +1,7 @@
 /* screen.c - see screen.h. */
 #include "screen.h"
 #include "font.h"
+#include "font_typed.h"
 #include "video.h"
 
 #include <stdio.h>
@@ -34,9 +35,8 @@ void blend(int x, int y, rgb c, float a)
                     (uint32_t)(g + (c.g - g) * a + 0.5f) << 8 | (uint32_t)(b + (c.b - b) * a + 0.5f);
 }
 
-void text(int cx, int y, int sc, const char *s, rgb c, float a)
+int text_at(int x, int y, int sc, const char *s, rgb c, float a)
 {
-    int x = cx - font_width(s) * sc / 2;
     for (; *s; s++) {
         const uint8_t *g = font_glyph(*s);
         for (int j = 0; j < 5 * sc; j++)
@@ -45,6 +45,28 @@ void text(int cx, int y, int sc, const char *s, rgb c, float a)
                     blend(x + i, y + j, c, a);
         x += (font_glyph_width(*s) + 1) * sc;
     }
+    return x;
+}
+
+void text(int cx, int y, int sc, const char *s, rgb c, float a)
+{
+    text_at(cx - font_width(s) * sc / 2, y, sc, s, c, a);
+}
+
+int typed_at(int x, int y, int sc, const char *s, rgb c, float a)
+{
+    for (; *s; s++) {
+        unsigned char ch = (unsigned char)*s;
+        const uint8_t *g = typed_glyph(ch);
+        if (typed_part(ch))
+            continue;
+        for (int j = 0; j < TYPED_H * sc; j++)
+            for (int i = 0; i < 5 * sc; i++)
+                if (g[j / sc] & (0x80 >> (i / sc)))
+                    blend(x + i, y + j, c, a);
+        x += (typed_glyph_width(ch) + 1) * sc;
+    }
+    return x;
 }
 
 /* A soft light behind the chosen title. The steps between such dark shades would show as
