@@ -3,6 +3,7 @@
 # see hub/setup/setup.c). The stick is only read.
 . /usr/share/hub/disks.sh
 DATA=/data
+PART=/dev/$(root_disk)p3
 STICK=/tmp/usb
 exec 2>> /tmp/hub-setup.log
 
@@ -44,19 +45,18 @@ look)
 	fi
 	;;
 run)
-	mount -o remount,rw "$DATA" || { echo "fail THE GAMES' DRIVE CAN'T BE WRITTEN TO"; exit 0; }
+	quick_drive "$PART" "$DATA" || { echo "fail THE GAMES' DRIVE CAN'T BE WRITTEN TO"; exit 0; }
 	hub-copy run stick "$STICK" "$DATA" && {
 		echo "line "
 		echo "line YOU CAN TAKE THE STICK OUT."
 		echo "say BACK TO THE MENU"
 	}
-	sync
-	mount -o remount,ro "$DATA"
+	usual_drive "$PART" "$DATA"
 	let_go
 	;;
 done)
 	let_go
-	mount -o remount,ro "$DATA"
+	usual_drive "$PART" "$DATA"
 	;;
 esac
 exit 0

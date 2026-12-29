@@ -110,8 +110,8 @@ void machine_read(hub_state *s)
     s->ssd_size_gb = 0;
     s->on_ssd = !strncmp(disk, "nvme", 4);
     if (mounted("/data") && statvfs("/data", &v) == 0) {
-        s->ssd_size_gb = (int)(v.f_blocks * (unsigned long long)v.f_frsize / 1000000000);
-        s->ssd_used_gb = (int)((v.f_blocks - v.f_bfree) * (unsigned long long)v.f_frsize / 1000000000);
+        s->ssd_size_gb = (int)((v.f_blocks * (unsigned long long)v.f_frsize + 500000000) / 1000000000);
+        s->ssd_used_gb = (int)(((v.f_blocks - v.f_bfree) * (unsigned long long)v.f_frsize + 500000000) / 1000000000);
     }
     address(s->ip, sizeof(s->ip));
     /* a Pi that lost its power and has no clock battery starts in 1970: no time then */

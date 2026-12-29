@@ -207,8 +207,12 @@ ext4. It takes, from the top of the stick:
 * the folders of HUBDATA itself, saves included.
 
 What is in the hub already stays as it is, always: a save is never overwritten. Files are copied
-under another name first, and when the power goes in the middle, the next try finds out and
-does those again that may not have got to the disk.
+under another name first, and get their own when they are on the disk for sure, up to 256 at a time.
+When the power goes in the middle, the next try does the rest.
+
+HUBDATA is mounted with `flush`, so that a save is on the disk at once. The kernel then waits 0.1 s after
+each file that was written: 7 minutes for the 4,406 of a Half-Life folder. So while many are copied,
+here and to the SSD, it is mounted without (`quick_drive` in `disks.sh`).
 
 **The SSD**: a Samsung 980, 1 TB. SunFounder has that model and size on its list of ones that work.
 PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
@@ -277,8 +281,11 @@ Each ends with something to try.
    LibreQuake's data) are played and quit back to the menu; a game that fails comes back to it as
    well; a DOOM save is there after pulling the power 2 s later; writing the image again keeps
    HUBDATA; Shut Down does. The Ultimate DOOM and DOOM II (1.9): played, saved and quit; on a PC all of their
-   68 maps and seven demos run without a memory error. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), Quake
-   on one at all, unpacking a Quake CD here, and Half-Life with its game files.*
+   68 maps and seven demos run without a memory error. Quake from its CD image (1.06): unpacked at the first start,
+   played with its music, saved, loaded; all 38 maps without a memory error on a PC. Half-Life: a "valve" folder
+   that was played before (72 saves) copied from a stick, a save loaded and played; all 103 maps of the campaign
+   load on a PC. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), and
+   Quake on one at all.*
 2. **The case.** Screen, lights, fans, power button.
    *Built. In the emulator, on the real image: the screen's pages (as pictures) and the lights follow
    the menu and the games; short presses turn the pages; the button held during DOOM, Quake, DOOM's
@@ -288,7 +295,8 @@ Each ends with something to try.
 3. **The games talk to the panel.** Health, ammo, map, FPS; lights that flash when hurt.
    *Built. DOOM and Quake in the emulator show what the TV shows. Half-Life on a PC: Valve's game code
    on a free Quake map, where health, suit, clips, grenades, the crowbar and dying all come through.
-   Not tried yet: Half-Life with its own files, and Quake's CD track.*
+   With the games' own files in the emulator too: Half-Life's health, suit and clip as on the TV, and Quake's CD
+   track.*
 4. **The SSD.** Installs itself, takes games from a USB stick.
    *Built. In the emulator: installed on an empty SSD, also after being cut off halfway, and started
    from it without the card; an SSD with something else on it isn't touched before "Erase"; the hub on

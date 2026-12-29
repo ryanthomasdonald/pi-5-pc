@@ -25,7 +25,7 @@ run)
 	echo "progress 0 MAKING THE GAMES' DRIVE"
 	RDOOM_DATA_DISK=/dev/$ssd RDOOM_DATA_MNT=$MNT RDOOM_DATA_LABEL=HUBDATA \
 		RDOOM_DATA_LOG=/tmp/hub-setup.log rdoom-data
-	if ! grep -q " $MNT " /proc/mounts || ! mount -o remount,rw "$MNT"; then
+	if ! grep -q " $MNT " /proc/mounts || ! quick_drive "/dev/${ssd}p3" "$MNT"; then
 		echo "fail THE SSD'S GAMES' DRIVE COULD NOT BE MADE"
 		exit 0
 	fi

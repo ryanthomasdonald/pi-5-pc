@@ -8,8 +8,9 @@
  * USB stick: folders as on HUBDATA, or just a "valve" or "id1" folder, WADs, soundfonts or a
  * CD image (.cue and .bin) lying around.
  *
- * What is on TO already stays as it is: a saved game is never overwritten. Each file is written
- * under another name first, so there are no half files; and if the power went while many were
+ * What is on TO already stays as it is: a saved game is never overwritten. Files are written
+ * under another name first, and get their own when they are on the disk for sure: a batch at a time, as
+ * waiting for each of Half-Life's 4,400 would take minutes. So there are no half files; and if the power went while many were
  * being copied (COPYING is still there), files of another size than the original are
  * copied again: they may never have got to the disk.
  *
@@ -33,6 +34,8 @@
 #define COPYING ".hub-copying"
 #define PART ".hubpart"
 #define DEPTH 16
+#define BATCH 256                       /* files, or... */
+#define BATCH_BYTES (64u << 20)
 
 enum { DOOM, QUAKE, HALF_LIFE, OTHER, GAMES };
 
@@ -275,6 +278,28 @@ static int make_folders(char *path, size_t root)
     return 0;
 }
 
+/* The ones that still have the other name. */
+static struct { const job *j[BATCH]; int n; uint64_t bytes; } W;
+
+/* Waits until they are on the disk, and names them. */
+static int name_them(int fd)
+{
+    char to[PATH_MAX], part[PATH_MAX + 16];
+    if (W.n && syncfs(fd))
+        return -1;
+    for (int i = 0; i < W.n; i++) {
+        snprintf(to, sizeof(to), "%s/%s", C.to, W.j[i]->to);
+        snprintf(part, sizeof(part), "%s%s", to, PART);
+        if (rename(part, to)) {
+            fprintf(stderr, "hub-copy: %s: %s\n", to, strerror(errno));
+            C.failed++;
+        }
+    }
+    W.n = 0;
+    W.bytes = 0;
+    return 0;
+}
+
 static int copy(const job *j)
 {
     static uint8_t b[1 << 20];
@@ -309,8 +334,11 @@ static int copy(const job *j)
     int bad = out < 0 || n < 0 || done != j->size;
     if (out >= 0 && close(out))
         bad = 1;
-    if (!bad && rename(part, to) == 0)
+    if (!bad) {
+        W.j[W.n++] = j;
+        W.bytes += done;
         return 0;
+    }
     if (out >= 0)
         unlink(part);
     copied += j->size - (done < j->size ? done : j->size);
@@ -332,14 +360,17 @@ static int run(void)
         printf("fail THE GAMES' DRIVE CAN'T BE WRITTEN TO: %s\n", strerror(errno));
         return 1;
     }
-    for (size_t i = 0; i < C.n && !full; i++)
+    for (size_t i = 0; i < C.n && !full; i++) {
         if (copy(&C.jobs[i])) {
             fprintf(stderr, "hub-copy: %s: %s\n", C.jobs[i].from, strerror(errno));
             C.failed++;
             full = errno == ENOSPC || errno == EROFS;
         }
+        if ((W.n == BATCH || W.bytes >= BATCH_BYTES) && name_them(fd))
+            break;              /* (and it will fail again below) */
+    }
     printf("progress 99 FINISHING\n");
-    if (syncfs(fd)) {
+    if (name_them(fd) || syncfs(fd)) {
         printf("fail THE GAMES' DRIVE CAN'T BE WRITTEN TO: %s\n", strerror(errno));
         return 1;
     }
