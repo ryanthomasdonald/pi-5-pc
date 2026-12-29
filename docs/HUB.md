@@ -99,7 +99,7 @@ hub/external.*, configs/, board/   the Buildroot tree: kernel, boot files, image
 hub/menu/                          the menu on the TV
 hub/setup/                         the pages about drives, and what does the work; the settings
 hub/panel/                         the front of the case: screen, lights, fans, power button
-hub/common/                        what several of them need: letters, settings, sensors
+hub/common/                        what several of them need: the font, settings, sensors
 hub/patches/                       the hub's changes to the games
 hub/test/                          boots the image in an emulator
 games/doom, quake, half-life       the games' repositories, as submodules
@@ -227,7 +227,7 @@ PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
   in Quake the CD's track; before a level starts, its name. The lights hold still, but flash when the
   player is hurt, and are dark red when he is dead. The other pages are the Pi's temperatures, fan and
   SSD, and the clock.
-* The font is Raspberry DOOM's "Bespoke 5x5". The marine's face comes from the WAD: worse with less
+* The marine's face comes from the WAD: worse with less
   health, and it shows when he is hit.
 * **Such screens burn in**: it is dimmed after a minute without a change, and dark after ten in
   the menu.
@@ -247,6 +247,21 @@ mkdir -p /tmp/pages && build/hub-panel preview /tmp/pages ../../games/doom/WADs/
 
 `hub-panel demo` shows every page on the real screen, with example numbers (`killall hub-panel`
 does not help: it is started again; put `HUB_SCREEN=0` in `hub.env` first).
+
+### The font
+
+One for all: the hub on the TV, the front screen, and the games' statistics. It is the owner's "Bespoke 5x5",
+from Raspberry DOOM, with what was missing. **`hub/common/font.txt` has a drawing of each character**, to
+be changed in any editor. Then `hub/common/font.py` makes `font.h` out of it
+(`font.py --sheet font.png`: a picture of all of them).
+
+* The capitals, the digits and most marks are the original's. `$` is drawn anew (it had pixels outside its
+  five columns); `,` and `;` have a tail, to be told from `.` and `:` in a password.
+* New: small letters, as names of networks and passwords need them, and `[ \ ] ^ _ { | } ~` and the backtick. Five
+  rows on the line, two below it for `g j p q y`, the tails and `|`.
+* Each character is as wide as its drawing, with one pixel between. The games gave five columns to all but six
+  marks: that made the gap after "(".
+* The games' `stats.c` gets the font by a patch, one for all three (`hub/patches/all`).
 
 ### When the parts are here
 

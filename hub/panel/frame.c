@@ -103,12 +103,12 @@ int fr_text_width(int sc, const char *s) { return font_width(s) * sc; }
 int fr_text(frame *f, int x, int y, int sc, const char *s, int on)
 {
     for (; *s; s++) {
-        const uint8_t *g = font_glyph(*s);
-        for (int r = 0; r < 5; r++)
-            for (int c = 0; c < 5; c++)
-                if (g[r] & (0x80 >> c))
+        const font_glyph *g = font_caps(*s);
+        for (int r = 0; r < FONT_ROWS; r++)
+            for (int c = 0; c < g->w; c++)
+                if (g->row[r] & (0x80 >> c))
                     fr_fill(f, x + c * sc, y + r * sc, sc, sc, on);
-        x += (font_glyph_width(*s) + 1) * sc;
+        x += g->w ? (g->w + FONT_SPACE) * sc : 0;
     }
     return x;
 }

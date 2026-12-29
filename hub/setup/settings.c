@@ -12,7 +12,6 @@
  */
 #define _GNU_SOURCE
 #include "font.h"
-#include "font_typed.h"
 #include "input.h"
 #include "places.h"
 #include "screen.h"
@@ -211,7 +210,7 @@ static void right(int x, int y, int sc, const char *s, rgb c)
 }
 static void typed_right(int x, int y, int sc, const char *s, rgb c)
 {
-    typed_at(x - typed_width(s) * sc, y, sc, s, c, 1);
+    typed_at(x - font_width_typed(s) * sc, y, sc, s, c, 1);
 }
 static void bar(int y, int h, int lit)  /* behind the row that is chosen */
 {
@@ -235,7 +234,7 @@ static void message(const char *title, const char *a, const char *b, int warn)
             continue;
         begin(title);
         text(W / 2, H / 2 - 40, 3, a, warn ? RED : LIGHT, 1);
-        typed_at((W - typed_width(b) * 3) / 2, H / 2, 3, b, LIGHT, 1);
+        typed_at((W - font_width_typed(b) * 3) / 2, H / 2, 3, b, LIGHT, 1);
         hint("PRESS ENTER", 0);
         show();
     }
@@ -344,11 +343,13 @@ static int type(const char *title, const char *label, const char *help, char *s,
         if (!time_to_draw(0.5))
             continue;
         begin(title);
-        typed_at((W - typed_width(label) * 3) / 2, H / 2 - 90, 3, label, LIGHT, 1);
-        int sc = typed_width(s) * 4 + 60 < W - 80 ? 4 : typed_width(s) * 2 + 60 < W - 80 ? 2 : 1;
-        int w = typed_width(s) * sc, wide = w + 60 > 480 ? w + 60 : 480, y = H / 2 - 30;
+        typed_at((W - font_width_typed(label) * 3) / 2, H / 2 - 90, 3, label, LIGHT, 1);
+        int sc = 5;
+        while (sc > 1 && font_width_typed(s) * sc + 60 > W - 80)
+            sc--;
+        int w = font_width_typed(s) * sc, wide = w + 60 > 480 ? w + 60 : 480, y = H / 2 - 30;
         box((W - wide) / 2, y, wide, 60, GREY, 0.3f);
-        int x = typed_at((W - w) / 2, y + 30 - 7 * sc / 2, sc, s, WHITE, 1);
+        int x = typed_at((W - w) / 2, y + 30 - FONT_UP * sc / 2, sc, s, WHITE, 1);
         if ((long)(now() * 2) % 2 == 0)
             box(x + 2, y + 14, 3, 32, BLUE, 1);
         if (wrong)
@@ -569,9 +570,9 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
             else if (x->what == R_PAGE)
                 right(e, y, 3, ">", on ? BLUE : GREY);
             e -= 26;
-            int w = x->typed ? typed_width(t) * 2 : font_width(t) * 3;
+            int w = (x->typed ? font_width_typed(t) : font_width(t)) * 3;
             if (x->typed)
-                typed_right(e, y, 2, t, c);
+                typed_right(e, y, 3, t, c);
             else
                 right(e, y, 3, t, c);
             if (has) {
@@ -896,7 +897,7 @@ static void fixed_page(void)
     snprintf(a, sizeof(a), "%s", setting_of(name_of(side, "_ADDRESS"), ""));
     if (!a[0] && address_of(side, a, sizeof(a)))
         a[0] = 0;               /* (to start with: the one it has) */
-    if (!type("ADDRESS", "The hub's address", "DELETE CLEARS IT. EMPTY: THE ROUTER GIVES ONE", a, sizeof(a), check_address))
+    if (!type("ADDRESS", "THE HUB'S ADDRESS", "DELETE CLEARS IT. EMPTY: THE ROUTER GIVES ONE", a, sizeof(a), check_address))
         return;
     if (a[0] && !*setting_of(name_of(side, "_ROUTER"), "")) {
         router_now(side, r, sizeof(r));
@@ -910,14 +911,14 @@ static void router_page(void)
 {
     char a[40];
     snprintf(a, sizeof(a), "%s", setting_of(name_of(side, "_ROUTER"), ""));
-    if (type("ROUTER", "The router's address", "THE WAY TO THE INTERNET", a, sizeof(a), check_router))
+    if (type("ROUTER", "THE ROUTER'S ADDRESS", "THE WAY TO THE INTERNET", a, sizeof(a), check_router))
         change(name_of(side, "_ROUTER"), a, 1);
 }
 static void servers_page(void)
 {
     char a[100];
     snprintf(a, sizeof(a), "%s", setting_of(name_of(side, "_DNS"), ""));
-    if (type("NAME SERVERS", "Name servers (DNS)", "MOSTLY THE ROUTER'S ADDRESS. SEVERAL: WITH COMMAS", a, sizeof(a), check_servers))
+    if (type("NAME SERVERS", "NAME SERVERS (DNS)", "MOSTLY THE ROUTER'S ADDRESS. SEVERAL: WITH COMMAS", a, sizeof(a), check_servers))
         change(name_of(side, "_DNS"), a, 1);
 }
 static void address_now(char *out, size_t n)
@@ -978,7 +979,7 @@ static int wait_for(const char *title, const char *a, const char *b, int (*done)
             continue;
         begin(title);
         text(W / 2, H / 2 - 50, 3, a, LIGHT, 1);
-        typed_at((W - typed_width(b) * 4) / 2, H / 2 - 10, 4, b, WHITE, 1);
+        typed_at((W - font_width_typed(b) * 4) / 2, H / 2 - 10, 4, b, WHITE, 1);
         for (int i = 0; i < 3; i++)
             box(W / 2 - 33 + i * 28, H / 2 + 60, 10, 10, BLUE, (long)(now() * 2.5) % 3 == i ? 1 : 0.25f);
         hint("ESC: STOP", 0);
@@ -1051,7 +1052,7 @@ static void net_line(int i, int l, int y, int r, int lit)
     }
     const wifi_net *n = &nets[i];
     int bars = n->dbm > -55 ? 4 : n->dbm > -65 ? 3 : n->dbm > -75 ? 2 : 1;
-    typed_at(l, y - 1, 2, n->name, c, 1);
+    typed_at(l, y, font_width_typed(n->name) * 3 > r - l - 270 ? 2 : 3, n->name, c, 1);
     for (int b = 0; b < 4; b++)
         box(r - 40 + b * 10, y + 11 - b * 4, 7, 4 + b * 4, b < bars ? c : GREY, b < bars ? 1 : 0.4f);
     right(r - 60, y + 2, 2, n->current ? "CONNECTED" : n->known >= 0 ? "KNOWN" : n->lock == LOCK_OTHER ? "NOT POSSIBLE HERE"
@@ -1128,7 +1129,7 @@ static void networks(void)
         if (i == n_nets) {
             char name[33] = "";
             wifi_net h;
-            if (!type("HIDDEN NETWORK", "Its name", "UPPER AND LOWER CASE MATTER", name, sizeof(name), NULL) || !name[0])
+            if (!type("HIDDEN NETWORK", "ITS NAME", "UPPER AND LOWER CASE MATTER", name, sizeof(name), NULL) || !name[0])
                 continue;
             wifi_hidden(&h, name, 0);
             join(&h);
@@ -1157,7 +1158,7 @@ static void network_says(char *out, size_t n)
         at = now();
         is = wifi_open() == 0 && wifi_current(name, &dbm);
     }
-    snprintf(out, n, "%s", is ? name : "Choose one");
+    snprintf(out, n, "%s", is ? name : "CHOOSE ONE");
 }
 
 static const char *check_name(const char *s)
@@ -1172,7 +1173,7 @@ static void name_page(void)
 {
     char s[32];
     snprintf(s, sizeof(s), "%s", setting_of("HUB_NAME", "pi-hub"));
-    if (type("NAME", "What the hub is called in the network", "", s, sizeof(s), check_name))
+    if (type("NAME", "WHAT THE HUB IS CALLED IN THE NETWORK", "", s, sizeof(s), check_name))
         change("HUB_NAME", s, 1);
 }
 
@@ -1188,7 +1189,7 @@ static const char *check_login(const char *s) { return strlen(s) < 6 ? "AT LEAST
 static void login_page(void)
 {
     char s[64] = "";
-    if (!type("SSH PASSWORD", "A new password for \"root\"", "KEYS AS ON A US KEYBOARD", s, sizeof(s), check_login))
+    if (!type("SSH PASSWORD", "A NEW PASSWORD FOR \"ROOT\"", "KEYS AS ON A US KEYBOARD", s, sizeof(s), check_login))
         return;
     char c[200];
     snprintf(c, sizeof(c), "%s login", env("HUB_ENV_CMD", "/usr/sbin/hub-env"));

@@ -19,7 +19,7 @@ void clear(void);
 void blend(int x, int y, rgb c, float a);
 void box(int x, int y, int w, int h, rgb c, float a);
 void text(int cx, int y, int sc, const char *s, rgb c, float a); /* centred at cx */
-/* From x on; where the next letter would go. "typed": upper and lower case (font_typed.h). */
+/* From x on; where the next letter would go. text_at: in capitals. typed_at: as it is written. */
 int text_at(int x, int y, int sc, const char *s, rgb c, float a);
 int typed_at(int x, int y, int sc, const char *s, rgb c, float a);
 void glow(int cy, int half, rgb c, float a); /* a soft light across the screen */

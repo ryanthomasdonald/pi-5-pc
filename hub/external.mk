@@ -19,24 +19,34 @@ define hub-patch
 endef
 HUB_STATUS_H = $(BR2_EXTERNAL_PI_HUB_PATH)/common/hub_status.h
 
+# The system font (common/font.txt) for their statistics as well: $(call hub-font,THE HARDWARE LAYER'S FOLDER)
+define hub-font
+	cp $(BR2_EXTERNAL_PI_HUB_PATH)/common/font.h $(@D)/$(1)/hub_font.h
+	patch -d $(@D)/$(1) -p1 -s -N --no-backup-if-mismatch \
+		-i $(BR2_EXTERNAL_PI_HUB_PATH)/patches/all/0001-the-hubs-font.patch
+endef
+
 define HUB_PATCH_DOOM_LOADER
 	$(call hub-patch,RDOOM_LOADER,2,doom/0001-menu-quit-to-the-hub.patch,loader/loader.c)
 endef
 RDOOM_LOADER_POST_RSYNC_HOOKS += HUB_PATCH_DOOM_LOADER
 
 define HUB_PATCH_DOOM
+	$(call hub-font,platform)
 	$(call hub-patch,RDOOM_DOOM,3,doom/0003-tell-the-hub.patch,i_video_rdoom.c)
 	cp $(HUB_STATUS_H) $(@D)/
 endef
 RDOOM_DOOM_POST_RSYNC_HOOKS += HUB_PATCH_DOOM
 
 define HUB_PATCH_QUAKE
+	$(call hub-font,platform)
 	$(call hub-patch,RQUAKE_QUAKE,2,quake/0001-tell-the-hub.patch,cd_rquake.c vid_rquake.c)
 	cp $(HUB_STATUS_H) $(@D)/
 endef
 RQUAKE_QUAKE_POST_RSYNC_HOOKS += HUB_PATCH_QUAKE
 
 define HUB_PATCH_HALF_LIFE
+	$(call hub-font,engine/platform/rpi/hw)
 	rm -f $(@D)/engine/platform/rpi/hub_rpi.c
 	$(call hub-patch,RHL_ENGINE,2,half-life/0001-tell-the-hub.patch,\
 		engine/client/parse/cl_parse.c engine/platform/rpi/rpi.h engine/platform/rpi/vid_rpi.c)

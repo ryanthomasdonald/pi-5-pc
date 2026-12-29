@@ -11,6 +11,7 @@ $(BUILD)/hub-panel: $(SRCS) $(wildcard *.h $(COMMON)/*.h)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(SRCS) -o $@ -lm
 
 test: $(BUILD)/hub-panel
+	python3 $(COMMON)/font.py --check
 	$(BUILD)/hub-panel test
 
 clean:
