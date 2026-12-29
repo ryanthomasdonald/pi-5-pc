@@ -34,7 +34,7 @@ static int count(const char *data, const char *folder, const char *ending)
 
 static void doom(const char *data, game_note *n)
 {
-    int wads = count(data, "WADs", ".wad");
+    int wads = count(data, "DOOM/WADs", ".wad");
     n->ready = 1;   /* the shareware episode is part of the hub */
     if (wads)
         snprintf(n->line[0], sizeof(n->line[0]), "%d WAD%s AND THE SHAREWARE EPISODE", wads,
@@ -49,12 +49,12 @@ static void quake(const char *data, game_note *n)
     if (is_there(data, "Quake/id1/pak0.pak"))
         strcpy(n->line[0], is_there(data, "Quake/id1/pak1.pak") ? "ALL FOUR EPISODES"
                                                                : "THE SHAREWARE EPISODE");
-    else if (count(data, "CD", ".cue"))
+    else if (count(data, "Quake/CD", ".cue"))
         strcpy(n->line[0], "READY TO UNPACK FROM YOUR CD");
     else {
         n->ready = 0;
         strcpy(n->line[0], "NOT HERE YET: COPY YOUR CD IMAGE (.CUE AND .BIN)");
-        strcpy(n->line[1], "INTO THE CD FOLDER OF THE HUBDATA DRIVE");
+        strcpy(n->line[1], "INTO QUAKE, CD ON THE HUBDATA DRIVE");
     }
 }
 
@@ -65,7 +65,7 @@ static void half_life(const char *data, game_note *n)
     if (!is_there(data, "Half-Life/valve")) {
         n->ready = 0;
         strcpy(n->line[0], "NOT HERE YET: COPY YOUR VALVE FOLDER");
-        strcpy(n->line[1], "INTO THE HALF-LIFE FOLDER OF THE HUBDATA DRIVE");
+        strcpy(n->line[1], "INTO HALF-LIFE ON THE HUBDATA DRIVE");
         return;
     }
     for (int i = 0; i < 4 && n->ready; i++) {

@@ -29,6 +29,7 @@ run)
 		echo "fail THE SSD'S GAMES' DRIVE COULD NOT BE MADE"
 		exit 0
 	fi
+	HUB_DATA=$MNT hub-data arrange
 	if ! grep -q " $DATA " /proc/mounts || hub-copy run card "$DATA" "$MNT"; then
 		HUB_DATA=$MNT hub-data fill
 		sync

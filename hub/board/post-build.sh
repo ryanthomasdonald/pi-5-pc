@@ -22,8 +22,8 @@ for f in doom/usr/bin/rdoom-launch doom/usr/sbin/rdoom-data doom/usr/sbin/rdoom-
 	quake/usr/bin/rquake-launch quake/usr/sbin/rquake-net half-life/usr/bin/rhl-launch half-life/usr/bin/rhl-coldplug; do
 	install -D -m 0755 "$(common "${f%%/*}")/rootfs-overlay/${f#*/}" "${TARGET_DIR}/${f#*/}"
 done
-# ...but for a few lines of DOOM's, and of Quake's
-for p in doom quake; do
+# ...but for a few lines
+for p in doom quake half-life; do
 	patch -d "${TARGET_DIR}" -p5 -s -N --no-backup-if-mismatch \
 		-i "${HUB}/patches/${p}/0002-scripts-run-from-the-hub.patch"
 done
@@ -44,11 +44,14 @@ cp "${GAMES}/doom/WADs/doom1.wad" "${GAMES}/doom/SoundFonts/TimGM6mb.sf2" \
 	"${GAMES}/doom/SoundFonts/COPYING.TimGM6mb" "$(common doom)/bootfs/rdoom.env" "${SHARE}/doom/"
 grep '^[A-Z]' "${GAMES}/doom/buildroot/board/pi5/rdoom.env" | set_in "${SHARE}/doom/rdoom.env"
 
-# What hub-data puts on a new data drive: a README, the hub's settings and the games'
-cp "${HUB}/board/data/README.txt" "${HUB}/board/data/hub.env" "$(common quake)/bootfs/rquake.env" \
-	"$(common half-life)/bootfs/rhl.env" "${SHARE}/data/"
-echo 'RQUAKE_AUDIO_CARD=auto' | set_in "${SHARE}/data/rquake.env"	# (the Pi 5 has no jack)
-grep '^[A-Z]' "${GAMES}/half-life/buildroot/board/pi5/rhl.env" | set_in "${SHARE}/data/rhl.env"
+# What hub-data puts on a new data drive: a folder for each game, their settings, the hub's, a README
+D="${SHARE}/data"
+mkdir -p "${D}/DOOM/WADs" "${D}/DOOM/SoundFonts" "${D}/Quake/CD" "${D}/Half-Life"
+cp "${HUB}/board/data/README.txt" "${HUB}/board/data/hub.env" "${D}/"
+cp "$(common quake)/bootfs/rquake.env" "${D}/Quake/"
+cp "$(common half-life)/bootfs/rhl.env" "${D}/Half-Life/"
+echo 'RQUAKE_AUDIO_CARD=auto' | set_in "${D}/Quake/rquake.env"	# (the Pi 5 has no jack)
+grep '^[A-Z]' "${GAMES}/half-life/buildroot/board/pi5/rhl.env" | set_in "${D}/Half-Life/rhl.env"
 
 # Versions: the hub's, and the games' (their launchers look for theirs)
 version() {	# version FOLDER: "v1.0.0 2026", or the commit

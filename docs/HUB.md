@@ -111,7 +111,7 @@ keep working as images of their own.
 ### How the games fit in unchanged
 
 * **Their own launchers start them.** Those have `/boot` written into them, where each game's
-  card has its files. While a game runs, `hub-launch` gives the data drive that name as well
+  card has its files. While a game runs, `hub-launch` gives its folder on the data drive that name as well
   (`mount --bind`: the same files, nothing in between). The games still make it writable
   only while they save.
 * **`post-build.sh` adds what each game's image adds** around its packages: launchers, versions,
@@ -179,6 +179,24 @@ settings), made at the first start.
   don't matter to the games, and being writable only while something is saved has
   kept it whole through every power cut so far.
 
+### A folder for each game
+
+```
+HUBDATA
+|-- DOOM         WADs, SoundFonts, rdoom (saves, settings), rdoom.env
+|-- Quake        CD, id1 (with its saves), rquake.env
+|-- Half-Life    valve (with its saves), rhl.env
+`-- hub.env, wifi.conf, login, README.txt
+```
+
+`/usr/share/hub/data` in the image has it as it should be, and `hub-data` adds what is missing at every start.
+Each game gets its folder as if that were its own card's drive (`hub-launch`), so one can't get in the way of
+another.
+
+Until 29 December 2026 DOOM's and Quake's were spread over the top: WADs, SoundFonts, rdoom, CD. What is found
+there is moved at the next start, saves and all; what is in the new place already stays, and the other
+one is `NAME.old` beside it. That also makes the folders of a game's own card fit, copied over as they are.
+
 ### Installing on the SSD
 
 When the hub runs from a card and there is an SSD, the menu has "Install on the SSD"
@@ -202,9 +220,9 @@ An SSD in a case can't easily be put in a PC. So with a stick plugged in the men
 ext4. It takes, from the top of the stick:
 
 * a `valve` folder (also `gearbox`, `bshift`), or a whole `Half-Life` folder from a PC: only the games in it;
-* WADs and soundfonts;
-* a Quake CD image (`.cue` and `.bin`), or an `id1` folder;
-* the folders of HUBDATA itself, saves included.
+* WADs and soundfonts, also in a folder called DOOM, with add-ons in folders of their own;
+* a Quake CD image (`.cue` and `.bin`), or an `id1` folder, also in a folder called Quake;
+* the folders of HUBDATA itself or of a game's own card, saves included.
 
 What is in the hub already stays as it is, always: a save is never overwritten. Files are copied
 under another name first, and get their own when they are on the disk for sure, up to 256 at a time.
@@ -295,12 +313,13 @@ Each ends with something to try.
    *Built. In the emulator (`hub/test`): the first start makes HUBDATA; DOOM and Quake (with
    LibreQuake's data) are played and quit back to the menu; a game that fails comes back to it as
    well; a DOOM save is there after pulling the power 2 s later; writing the image again keeps
-   HUBDATA; Shut Down does. The Ultimate DOOM and DOOM II (1.9): played, saved and quit; on a PC all of their
+   HUBDATA; Shut Down does. **On a real Pi 5 (29 December 2026, without the case): DOOM, and shutting down.**
+   In the emulator also: The Ultimate DOOM and DOOM II (1.9): played, saved and quit; on a PC all of their
    68 maps and seven demos run without a memory error. Quake from its CD image (1.06): unpacked at the first start,
    played with its music, saved, loaded; all 38 maps without a memory error on a PC. Half-Life: a "valve" folder
    that was played before (72 saves) copied from a stick, a save loaded and played; all 103 maps of the campaign
-   load on a PC. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), and
-   Quake on one at all.*
+   load on a PC. Not tried yet: Quake and
+   Half-Life on a real Pi 5.*
 2. **The case.** Screen, lights, fans, power button.
    *Built. In the emulator, on the real image: the screen's pages (as pictures) and the lights follow
    the menu and the games; short presses turn the pages; the button held during DOOM, Quake, DOOM's

@@ -1,8 +1,26 @@
 diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch b/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch
-index fd55ba5..42645df 100755
 --- a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch
 +++ b/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch
-@@ -198,17 +198,25 @@ no_game() {
+@@ -25,7 +25,8 @@
+ # /tmp/rdoom-loader.log and /tmp/rdoom.log (shown on screen if DOOM fails).
+ 
+ BOOT=/boot
+-DATA=/data
++# (in the game hub: its folder there, on a drive that is the other games' as well)
++DATA=${RDOOM_DATA:-/data}
+ # the user's folder: settings, saves, sight tables (RDOOMDATA's: made by
+ # /usr/sbin/rdoom-data with its WADs/ folder)
+ if [ -d "$DATA/WADs" ]; then
+@@ -112,7 +113,7 @@
+ # with boot_rw. Only on the device (never remount a PC's folders while
+ # testing on one).
+ if [ -e /etc/rdoom-version ]; then
+-	export RDOOM_BOOT_MOUNT=$USERDIR
++	export RDOOM_BOOT_MOUNT=${RDOOM_DATA_DRIVE:-$USERDIR}
+ fi
+ boot_rw() {	# boot_rw rw|ro
+ 	[ -n "${RDOOM_BOOT_MOUNT:-}" ] && mount -o "remount,$1" "$RDOOM_BOOT_MOUNT" 2>/dev/null
+@@ -218,17 +219,25 @@
  	sleep 60
  }
  
@@ -29,10 +47,9 @@ index fd55ba5..42645df 100755
  		set --		# the add-on's other WADs, then its patch
  		if [ $lst -eq 0 ] && [ -r "$CHOICE" ]; then
 diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
-index 75c40b6..9e0e8ca 100755
 --- a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
 +++ b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
-@@ -27,6 +27,8 @@ DISK=${RDOOM_DATA_DISK:-/dev/mmcblk0}
+@@ -27,6 +27,8 @@
  PART=${DISK}p3
  MNT=${RDOOM_DATA_MNT:-/data}
  LOG=${RDOOM_DATA_LOG:-/tmp/rdoom-data.log}
@@ -41,7 +58,7 @@ index 75c40b6..9e0e8ca 100755
  exec >>"$LOG" 2>&1
  PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
  
-@@ -70,7 +72,7 @@ echo "filesystem: ${type:-none}"
+@@ -70,7 +72,7 @@
  case "$r" in added*) added=1 ;; esac
  if { [ -n "$added" ] && [ "$type" != vfat ] && [ "$type" != exfat ]; } || [ -z "$type" ]; then
  	echo "formatting $PART"
@@ -50,15 +67,15 @@ index 75c40b6..9e0e8ca 100755
  	NEW=1
  fi
  mkdir -p "$MNT" 2>/dev/null
-@@ -102,7 +104,7 @@ mount -t vfat -o ro,noatime,flush,umask=022 "$PART" "$MNT" || { echo "mount fail
- if [ -n "$NEW" ] || [ ! -d "$MNT/WADs" ] || [ ! -d "$MNT/SoundFonts" ]; then
+@@ -99,7 +101,7 @@
+ mount -t vfat -o ro,noatime,flush,umask=022 "$PART" "$MNT" || { echo "mount failed"; exit 0; }
+ 
+ # its folders (the first time, or if they were deleted)
+-if [ -n "$NEW" ] || [ ! -d "$MNT/WADs" ] || [ ! -d "$MNT/SoundFonts" ]; then
++if [ "$LABEL" = RDOOMDATA ] && { [ -n "$NEW" ] || [ ! -d "$MNT/WADs" ] || [ ! -d "$MNT/SoundFonts" ]; }; then
  	mount -o remount,rw "$MNT" && {
  		mkdir -p "$MNT/WADs" "$MNT/SoundFonts"
--		[ -e "$MNT/README.txt" ] || cat > "$MNT/README.txt" <<'EOF'
-+		[ -e "$MNT/README.txt" ] || [ "$LABEL" != RDOOMDATA ] || cat > "$MNT/README.txt" <<'EOF'
- Raspberry DOOM: your games
- 
- Put your WADs (DOOM.WAD, DOOM2.WAD, add-ons and their folders) in the
+ 		[ -e "$MNT/README.txt" ] || cat > "$MNT/README.txt" <<'EOF'
 diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net
 --- a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net
 +++ b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net

@@ -1,0 +1,12 @@
+diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch b/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch
+--- a/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch
++++ b/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch
+@@ -32,7 +32,7 @@
+ 	RHL_AUDIO RHL_AUDIO_CARD RHL_AUDIO_HW_DB RHL_AUDIO_LATENCY_MS \
+ 	RHL_AUDIO_DEVICE
+ 
+-GAME_DIR=/boot/Half-Life
++GAME_DIR=${RHL_GAME_DIR:-/boot/Half-Life}
+ export HOME=/tmp
+ 
+ # The boot partition is mounted read-only (fstab) and made writable only

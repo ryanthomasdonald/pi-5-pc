@@ -5,8 +5,8 @@
  *     hub-copy run stick|card FROM TO    copies it
  *
  * card: FROM is another HUBDATA: all of its folders. stick: whatever a person may have put on a
- * USB stick: folders as on HUBDATA, or just a "valve" or "id1" folder, WADs, soundfonts or a
- * CD image (.cue and .bin) lying around.
+ * USB stick: folders as on HUBDATA or on a game's own card, or just a "valve" or "id1" folder, WADs,
+ * soundfonts or a CD image (.cue and .bin) lying around, also in a folder called DOOM or Quake.
  *
  * What is on TO already stays as it is: a saved game is never overwritten. Files are written
  * under another name first, and get their own when they are on the disk for sure: a batch at a time, as
@@ -118,78 +118,99 @@ static void take(const char *from, const char *to, int game, int depth)
     closedir(d);
 }
 
-/* The folders of a data drive. */
-static const struct { const char *name; int game; } folders[] = {
-    { "WADs", DOOM }, { "SoundFonts", DOOM }, { "rdoom", DOOM }, { "CD", QUAKE },
-    { "Quake", QUAKE }, { "Half-Life", HALF_LIFE },
-};
-
 /* Of a Half-Life folder straight from a PC, only the games: not the program and its parts. */
 static int half_life_part(const char *n)
 {
     return !strncasecmp(n, "valve", 5) || !strncasecmp(n, "gearbox", 7) || !strncasecmp(n, "bshift", 6);
 }
 
-static void find(void)
+/* Where things go on HUBDATA, by their names: folders as they are there, as they were on hubs before
+ * 30 December 2026, and as they are on the games' own cards (the same as the older ones). */
+static const struct { const char *name, *to; int game; } folders[] = {
+    { "WADs", "DOOM/WADs", DOOM }, { "SoundFonts", "DOOM/SoundFonts", DOOM }, { "rdoom", "DOOM/rdoom", DOOM },
+    { "CD", "Quake/CD", QUAKE }, { "id1", "Quake/id1", QUAKE },
+}, files[] = {
+    { "rdoom.env", "DOOM/rdoom.env", OTHER }, { "rquake.env", "Quake/rquake.env", OTHER },
+    { "rhl.env", "Half-Life/rhl.env", OTHER }, { "hub.env", "hub.env", OTHER },
+};
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+/* Is there a file with this ending right in the folder? */
+static int has(const char *folder, const char *ending)
 {
-    DIR *d = opendir(C.from);
-    int cue = 0;
+    int yes = 0;
+    DIR *d = opendir(folder);
+    if (!d)
+        return 0;
+    for (struct dirent *e; (e = readdir(d));)
+        yes |= ends(e->d_name, ending) && !is_junk(e->d_name);
+    closedir(d);
+    return yes;
+}
+
+/* TOP: the drive itself. Or its folder for a game, where on a stick things may lie in any order. */
+enum { TOP, IN_DOOM, IN_QUAKE, IN_HALF_LIFE };
+static int inside_of(const char *n)
+{
+    return !strcasecmp(n, "DOOM") ? IN_DOOM : !strcasecmp(n, "Quake") ? IN_QUAKE
+         : !strcasecmp(n, "Half-Life") ? IN_HALF_LIFE : -1;
+}
+
+static void find(const char *folder, int where)
+{
+    DIR *d = opendir(folder);
+    int cue = has(folder, ".cue");      /* a .bin alone could be anything */
     if (!d)
         return;
-    for (struct dirent *e; (e = readdir(d));)   /* a .bin alone could be anything */
-        cue |= ends(e->d_name, ".cue") && !is_junk(e->d_name);
-    rewinddir(d);
     for (struct dirent *e; (e = readdir(d));) {
-        const char *n = e->d_name, *into = NULL;
-        char f[PATH_MAX], t[PATH_MAX];
+        const char *n = e->d_name;
+        char f[PATH_MAX], t[PATH_MAX] = "";
         struct stat s;
-        int game = OTHER, known = 0;
-        if (is_junk(n) || snprintf(f, sizeof(f), "%s/%s", C.from, n) >= (int)sizeof(f) || stat(f, &s))
+        int game = OTHER, inside = -1;
+        if (is_junk(n) || snprintf(f, sizeof(f), "%s/%s", folder, n) >= (int)sizeof(f) || stat(f, &s))
             continue;
         if (S_ISDIR(s.st_mode)) {
-            for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
-                if (strcasecmp(n, folders[i].name))
-                    continue;
-                known = 1;
-                DIR *h = C.stick && folders[i].game == HALF_LIFE ? opendir(f) : NULL;
-                if (!h)
-                    take(f, folders[i].name, folders[i].game, 0);
-                for (struct dirent *g; h && (g = readdir(h));) {
-                    char ff[PATH_MAX];
-                    if (!half_life_part(g->d_name) ||
-                        snprintf(ff, sizeof(ff), "%s/%s", f, g->d_name) >= (int)sizeof(ff))
-                        continue;
-                    snprintf(t, sizeof(t), "Half-Life/%s", g->d_name);
-                    take(ff, t, HALF_LIFE, 1);
+            for (size_t i = 0; i < COUNT(folders); i++)
+                if (!strcasecmp(n, folders[i].name)) {
+                    snprintf(t, sizeof(t), "%s", folders[i].to);
+                    game = folders[i].game;
                 }
-                if (h)
-                    closedir(h);
-            }
-            if (!known && C.stick && half_life_part(n)) {
-                snprintf(t, sizeof(t), "Half-Life/%s", n);
-                take(f, t, HALF_LIFE, 1);
-            } else if (!known && C.stick && !strcasecmp(n, "id1"))
-                take(f, "Quake/id1", QUAKE, 1);
+            if (t[0])
+                ;
+            else if (!C.stick && where == TOP && inside_of(n) >= 0)     /* (the hub's own: all of it) */
+                snprintf(t, sizeof(t), "%s", n), game = inside_of(n) - IN_DOOM;
+            else if (half_life_part(n) && (where == TOP || where == IN_HALF_LIFE))
+                snprintf(t, sizeof(t), "Half-Life/%s", n), game = HALF_LIFE;
+            else if (where == TOP)
+                inside = inside_of(n);
+            else if (where == IN_QUAKE)         /* (its other games) */
+                snprintf(t, sizeof(t), "Quake/%s", n), game = QUAKE;
+            else if (where == IN_DOOM && has(f, ".wad"))    /* (an add-on in a folder) */
+                snprintf(t, sizeof(t), "DOOM/WADs/%s", n), game = DOOM;
+            if (t[0])
+                take(f, t, game, 1);
+            else if (inside >= 0)
+                find(f, inside);
             continue;
         }
-        if (C.stick) {
-            if (ends(n, ".wad"))
-                into = "WADs", game = DOOM;
-            else if (ends(n, ".sf2"))
-                into = "SoundFonts", game = DOOM;
-            else if (ends(n, ".cue") || (cue && ends(n, ".bin")))
-                into = "CD", game = QUAKE;
-        }
-        if (into)
-            snprintf(t, sizeof(t), "%s/%s", into, n);
-        else if (!strcasecmp(n, "hub.env") || !strcasecmp(n, "rdoom.env") ||
-                 !strcasecmp(n, "rquake.env") || !strcasecmp(n, "rhl.env") ||
-                 /* (passwords: from the hub's own card to its SSD, not from somebody's stick) */
-                 (!C.stick && (!strcasecmp(n, "wifi.conf") || !strcasecmp(n, "login"))))
+        for (size_t i = 0; i < COUNT(files); i++)
+            if (!strcasecmp(n, files[i].name))
+                snprintf(t, sizeof(t), "%s", files[i].to);
+        /* (passwords: from the hub's own card to its SSD, not from somebody's stick) */
+        if (!C.stick && where == TOP && (!strcasecmp(n, "wifi.conf") || !strcasecmp(n, "login")))
             snprintf(t, sizeof(t), "%s", n);
-        else
-            continue;
-        add(f, t, &s, game);
+        if (t[0])
+            ;
+        else if (C.stick && ends(n, ".wad") && where <= IN_DOOM)
+            snprintf(t, sizeof(t), "DOOM/WADs/%s", n), game = DOOM;
+        else if (C.stick && ends(n, ".sf2") && where <= IN_DOOM)
+            snprintf(t, sizeof(t), "DOOM/SoundFonts/%s", n), game = DOOM;
+        else if ((ends(n, ".cue") || (cue && ends(n, ".bin"))) && ((C.stick && where == TOP) || where == IN_QUAKE))
+            snprintf(t, sizeof(t), "Quake/CD/%s", n), game = QUAKE;
+        else if (where == IN_QUAKE)
+            snprintf(t, sizeof(t), "Quake/%s", n), game = QUAKE;
+        if (t[0])
+            add(f, t, &s, game);
     }
     closedir(d);
 }
@@ -397,6 +418,6 @@ int main(int argc, char **argv)
     C.to = argv[4];
     snprintf(mark, sizeof(mark), "%s/%s", C.to, COPYING);
     C.redo = access(mark, F_OK) == 0;
-    find();
+    find(C.from, TOP);
     return !strcmp(argv[1], "look") ? look() : run();
 }

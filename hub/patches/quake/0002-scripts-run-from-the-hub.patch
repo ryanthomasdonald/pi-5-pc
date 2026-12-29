@@ -1,3 +1,17 @@
+diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch b/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch
+--- a/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch
++++ b/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch
+@@ -32,8 +32,8 @@
+ 	RQUAKE_AUDIO_DEVICE
+ 
+ CD_DIR=/boot/CD
+-GAME_DIR=/boot/Quake
+-export HOME=/boot/Quake
++GAME_DIR=${RQUAKE_GAME_DIR:-/boot/Quake}
++export HOME=$GAME_DIR
+ 
+ # The boot partition is mounted read-only (fstab) and made writable only
+ # while a file is written: Quake does so itself (bootrw.h, given
 diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rquake-net b/buildroot/board/common/rootfs-overlay/usr/sbin/rquake-net
 --- a/buildroot/board/common/rootfs-overlay/usr/sbin/rquake-net
 +++ b/buildroot/board/common/rootfs-overlay/usr/sbin/rquake-net

@@ -2,41 +2,67 @@
 # hub-data - the data drive, HUBDATA (/data), at every start (inittab).
 #
 # Raspberry DOOM's rdoom-data makes it out of the rest of the disk the hub runs from (SD card or
-# SSD) the first time, checks it, and mounts it read-only; this adds the other games' folders and
-# a README. The folders are the ones on each game's own card, so theirs can be copied over as
-# they are. Never fatal; what happened is in /tmp/hub-data.log.
+# SSD) the first time, checks it, and mounts it read-only. This adds a folder for each game, their
+# settings and a README (/usr/share/hub/data has it all as it should be). Never fatal; what
+# happened is in /tmp/hub-data.log.
 #
-# "hub-data fill" only does the second half (hub-install, for the SSD's).
+# Up to 29 December 2026 DOOM's and Quake's folders were not in one of their own: what is found there is
+# moved, saves and all. (So the folders of the games' own cards can be copied over as they are, too.)
+#
+# "hub-data arrange" only does that, "hub-data fill" what is missing: hub-install, for the SSD's.
 . /usr/share/hub/disks.sh
 MNT=${HUB_DATA:-/data}
 FILES=${HUB_FILES:-/usr/share/hub/data}
 LOG=/tmp/hub-data.log
-if [ "$1" != fill ]; then
+if [ -z "$1" ]; then
 	disk=$(root_disk)
 	echo "runs from $disk" >> "$LOG"
 	RDOOM_DATA_DISK=/dev/$disk RDOOM_DATA_LABEL=HUBDATA RDOOM_DATA_MNT=$MNT RDOOM_DATA_LOG=$LOG \
 		rdoom-data
 fi
 exec >> "$LOG" 2>&1
-
 grep -q " $MNT " /proc/mounts || { echo "no data drive"; exit 0; }
-missing=
-for d in WADs SoundFonts CD Quake Half-Life; do
-	[ -d "$MNT/$d" ] || missing="$missing $d"
-done
-for f in "$FILES"/*; do
-	[ -e "$MNT/${f##*/}" ] || missing="$missing ${f##*/}"
-done
-[ -n "$missing" ] || exit 0
 
-echo "adding:$missing"
-mount -o remount,rw "$MNT" || exit 0
-for n in $missing; do
-	if [ -f "$FILES/$n" ]; then
-		cp "$FILES/$n" "$MNT/$n"
+# move FROM TO: what is in TO already stays; the other one is then NAME.old
+move() {
+	if [ ! -e "$MNT/$2" ]; then
+		mkdir -p "$MNT/${2%/*}" && mv "$MNT/$1" "$MNT/$2" && echo "moved: $1 to $2"
+	elif [ -d "$MNT/$1" ] && [ -d "$MNT/$2" ]; then
+		for f in "$MNT/$1"/* "$MNT/$1"/.[!.]*; do
+			[ -e "$f" ] && move "$1/${f##*/}" "$2/${f##*/}"
+		done
+		rmdir "$MNT/$1"
+	elif cmp -s "$MNT/$1" "$MNT/$2"; then
+		rm -f "$MNT/$1"
+	elif [ ! -e "$MNT/$2.old" ]; then
+		mv "$MNT/$1" "$MNT/$2.old" && echo "moved: $1 to $2.old ($2 is there already)"
 	else
-		mkdir -p "$MNT/$n"
+		echo "left where it is: $1"
 	fi
+}
+old="WADs:DOOM/WADs SoundFonts:DOOM/SoundFonts rdoom:DOOM/rdoom rdoom.env:DOOM/rdoom.env
+	CD:Quake/CD rquake.env:Quake/rquake.env rhl.env:Half-Life/rhl.env"
+is_old() { for o in $old; do [ -e "$MNT/${o%%:*}" ] && return; done; return 1; }
+arrange() {
+	echo "arranging the games' folders"
+	for o in $old; do
+		[ -e "$MNT/${o%%:*}" ] && move "${o%%:*}" "${o#*:}"
+	done
+	rm -f "$MNT/README.txt"		# (it says where they were)
+}
+
+if [ "$1" = arrange ]; then
+	is_old && arrange
+	exit 0
+fi
+missing=$(cd "$FILES" && find . -mindepth 1 | while read -r f; do [ -e "$MNT/$f" ] || echo "$f"; done)
+is_old || [ -n "$missing" ] || exit 0
+mount -o remount,rw "$MNT" || exit 0
+is_old && arrange
+(cd "$FILES" && find . -mindepth 1 | sort) | while read -r f; do
+	[ -e "$MNT/$f" ] && continue
+	echo "adding: ${f#./}"
+	if [ -d "$FILES/$f" ]; then mkdir -p "$MNT/$f"; else cp "$FILES/$f" "$MNT/$f"; fi
 done
 sync
 mount -o remount,ro "$MNT"
