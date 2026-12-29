@@ -33,3 +33,4 @@ hub/setup/build-*/
 /.buildroot/
 /output-hub*/
 __pycache__/
+/frame.ppm

@@ -126,9 +126,12 @@ keep working as images of their own.
   folder `init.d`.)
 * **When a game ends, nothing of it stays**: `hub-launch` ends what it left running and frees the
   sounds Half-Life keeps in memory.
-* Each game is pinned to its `main`. Not in there yet: the mouse fixes (`v2.0.1-mouse`,
-  `claude/mouse-fix`) and Half-Life's latest (`claude/beautiful-dirac-sk4hvj`). To move one on:
-  `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`, build, commit.
+* **DOOM and Quake switch the network on for multiplayer, and off after it** (`rdoom-net`, `rquake-net`), as
+  their own release images have none. Here it is the hub's and stays: they only add an address, for
+  two Pis with nothing but a cable.
+* Each game is pinned to its `main`, since 29 December 2026 with the mouse fix in all three and Quake's
+  multiplayer. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,
+  build, commit. If a patch in `hub/patches` doesn't fit any more, the build stops there.
 
 `src/platform` has drifted into three copies. DOOM's and Quake's are nearly the same;
 Half-Life's `video_drm.c` has hundreds of lines more (scaling by the display chip). One copy
@@ -273,7 +276,8 @@ Each ends with something to try.
    *Built. In the emulator (`hub/test`): the first start makes HUBDATA; DOOM and Quake (with
    LibreQuake's data) are played and quit back to the menu; a game that fails comes back to it as
    well; a DOOM save is there after pulling the power 2 s later; writing the image again keeps
-   HUBDATA; Shut Down does. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), Quake
+   HUBDATA; Shut Down does. The Ultimate DOOM and DOOM II (1.9): played, saved and quit; on a PC all of their
+   68 maps and seven demos run without a memory error. Not tried yet: a real Pi 5 (picture, sound, mouse, speed), Quake
    on one at all, unpacking a Quake CD here, and Half-Life with its game files.*
 2. **The case.** Screen, lights, fans, power button.
    *Built. In the emulator, on the real image: the screen's pages (as pictures) and the lights follow

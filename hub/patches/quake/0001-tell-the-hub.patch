@@ -23,7 +23,7 @@
  
  unsigned short	d_8to16table[256];
  unsigned	d_8to24table[256];
-@@ -301,6 +302,28 @@
+@@ -310,6 +311,28 @@
  	}
  }
  
@@ -51,12 +51,12 @@
 +
  void VID_Update (vrect_t *rects)
  {
- 	int		w, h;
-@@ -316,6 +339,7 @@
+ 	static int	frames, mouse_hz;	// as the stats panel says
+@@ -326,6 +349,7 @@
  	}
  	rv_present (vid.buffer);
  	rst_frame ();
 +	VID_TellHub ();
  
- 	if (vid_vsync.value != vsync_set)
- 	{
+ 	// (the mouse's rate is measured, and never quite the same)
+ 	if (++frames % 32 == 0 && abs (ri_mouse_hz () - mouse_hz) * 5 > mouse_hz)
