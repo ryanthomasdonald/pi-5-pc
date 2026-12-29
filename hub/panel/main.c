@@ -311,6 +311,13 @@ static int get(const char *name)
         fclose(f);
     return v;
 }
+static void belong(const char *name, const char *to)
+{
+    char p[128];
+    snprintf(p, sizeof(p), "%s/%s", sys_dir, name);
+    if (symlink(to, p))
+        perror(p);
+}
 static int gone(const char *p, const struct stat *st, int what, struct FTW *w)
 {
     (void)st, (void)what, (void)w;
@@ -318,6 +325,7 @@ static int gone(const char *p, const struct stat *st, int what, struct FTW *w)
 }
 #define PWM "class/hwmon/hwmon2/pwm1"
 #define CASE "class/hwmon/hwmon3/pwm1"
+#define REAR "class/hwmon/hwmon1/pwm1"
 #define TRIP "class/thermal/thermal_zone0/trip_point_"
 
 static int test_fans(void)
@@ -335,6 +343,10 @@ static int test_fans(void)
     put("class/hwmon/hwmon3/name", "gpio_fan");
     put(CASE, "0");
     put("class/hwmon/hwmon3/pwm1_enable", "1");
+    put("class/hwmon/hwmon1/name", "pwmfan");   /* (the other one of that name comes first) */
+    put(REAR, "255");
+    belong("class/hwmon/hwmon2/device", "../../../cooling_fan");
+    belong("class/hwmon/hwmon1/device", "../../../rear_fans");
     put("class/thermal/thermal_zone0/temp", "45000");
     put(TRIP "0_type", "critical");
     put(TRIP "0_temp", "110000");
@@ -359,7 +371,8 @@ static int test_fans(void)
         for (int t = 0; t < 40; t++)
             fans_step(&f, at[i].cpu, at[i].ssd, 1);
         int pwm = get(PWM), cases = get(CASE) > 0;
-        if (pwm < at[i].least || pwm > at[i].most || cases != at[i].cases)
+        /* (two wires; and a PWM fan would get the same: on or off) */
+        if (pwm < at[i].least || pwm > at[i].most || cases != at[i].cases || get(REAR) != cases * 255)
             bad = printf("fans at %.1f, SSD %.1f (%s): %d, case %d: WRONG\n", at[i].cpu, at[i].ssd,
                          at[i].what, pwm, cases);
     }
@@ -382,8 +395,36 @@ static int test_fans(void)
     if (get(PWM) != 102 || get(CASE))
         bad = printf("fans: fixed: WRONG\n");
     fans_step(&f, 76, 30, 1);
-    if (get(PWM) != 255 || !get(CASE))
+    fans_step(&f, 71, 30, 1);       /* (until it is well below) */
+    if (get(PWM) != 255 || !get(CASE) || get(REAR) != 255)
         bad = printf("fans: danger: WRONG\n");
+    fans_step(&f, 69, 30, 60);
+    if (get(PWM) != 102 || get(CASE))
+        bad = printf("fans: danger is over: WRONG\n");
+    /* the case's with four wires: a curve of their own, from 45 to 70; the cooler's stays at 40 % */
+    setting_put("HUB_CASE_FANS_WIRES", "4");
+    fans_settings(&f);
+    static const struct { float cpu, ssd; int rear; const char *what; } four[] = {
+        { 38, 30, 0, "cool" }, { 45, 30, 51, "starts at 20 %" }, { 57.5f, 30, 153, "halfway" }, { 41, 30, 51, "slowest" },
+        { 39, 30, 0, "off" }, { 39, 60, 153, "a warm SSD" }, { 39, 30, 0, "off again" }, { 70, 30, 255, "hot" } };
+    for (size_t i = 0; i < sizeof(four) / sizeof(four[0]); i++) {
+        for (int t = 0; t < 40; t++)
+            fans_step(&f, four[i].cpu, four[i].ssd, 1);
+        /* (and the switch for the ones with two goes with them) */
+        if (get(REAR) != four[i].rear || (get(CASE) > 0) != (four[i].rear > 0) || get(PWM) != 102)
+            bad = printf("fans with four wires at %.1f, SSD %.1f (%s): %d, switch %d: WRONG\n", four[i].cpu,
+                         four[i].ssd, four[i].what, get(REAR), get(CASE));
+    }
+    setting_put("HUB_CASE_FANS_SPEED", "35");
+    fans_settings(&f);
+    fans_step(&f, 30, 30, 60);
+    bad |= get(REAR) != 89;
+    /* at the start, from full speed to what it should be at once */
+    put(REAR, "255");
+    fans_open(&f);
+    fans_step(&f, 30, 30, 1);
+    if (get(REAR) != 89)
+        bad = printf("fans: the start: WRONG\n");
     /* no temperature: the kernel's business */
     put(PWM, "123");
     fans_step(&f, -1, -1, 1);

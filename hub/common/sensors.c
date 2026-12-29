@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 const char *sensors_sys(void)
 {
@@ -34,7 +35,20 @@ int sensors_number(const char *path)
     return end == t ? -1 : (int)v;
 }
 
-int sensors_named(const char *name, char *folder, size_t n)
+/* .../hwmon2/device -> ../../../cooling_fan */
+static int belongs_to(const char *folder, const char *owner)
+{
+    char p[200], to[256];
+    snprintf(p, sizeof(p), "%s/device", folder);
+    ssize_t n = readlink(p, to, sizeof(to) - 1);
+    if (n <= 0)
+        return 0;
+    to[n] = 0;
+    char *last = strrchr(to, '/');
+    return !strcmp(last ? last + 1 : to, owner);
+}
+
+int sensors_named(const char *name, const char *owner, char *folder, size_t n)
 {
     char p[200], is[32];
     int found = -1;
@@ -43,7 +57,8 @@ int sensors_named(const char *name, char *folder, size_t n)
     if (glob(p, 0, NULL, &g) == 0)
         for (size_t i = 0; i < g.gl_pathc && found; i++) {
             if (snprintf(p, sizeof(p), "%s/name", g.gl_pathv[i]) < (int)sizeof(p) &&
-                strlen(g.gl_pathv[i]) < n && !sensors_text(p, is, sizeof(is)) && !strcmp(is, name)) {
+                strlen(g.gl_pathv[i]) < n && !sensors_text(p, is, sizeof(is)) && !strcmp(is, name) &&
+                (!owner || belongs_to(g.gl_pathv[i], owner))) {
                 strcpy(folder, g.gl_pathv[i]);
                 found = 0;
             }

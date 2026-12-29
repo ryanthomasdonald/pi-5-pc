@@ -31,6 +31,9 @@ dtoverlay=ws2812-pio,gpio=10,num_leds=64
 # The fans follow the hub's settings (hub-panel). This is what the kernel does until that runs, and
 # if it ever stops: the case's start at 60 degrees C, the cooler's at 50.
 dtoverlay=gpio-fan,gpiopin=6,temp=60000
+# The same for PWM fans in the case (four wires) with their signal on GPIO 18. Without such fans it
+# does nothing; put a # before it if that pin is to be something else.
+dtoverlay=hub-rear-fans
 
 # Raspberry Pi Touch Display 2, 10.1" (Ilitek ILI79600, 1200x1920 portrait,
 # 4-lane DSI) instead of an HDMI monitor: uncomment the two lines below.

@@ -13,6 +13,9 @@ BOARD="$(cd "$(dirname "$0")" && pwd)"
 
 # (Buildroot's rpi-firmware package copies these once, and not again when they change)
 cp "${BOARD}/config.txt" "${BOARD}/cmdline.txt" "${BINARIES_DIR}/rpi-firmware/"
+# The hub's own overlay, for PWM fans in the case (dtc: the kernel's)
+"${HOST_DIR}/bin/dtc" -@ -I dts -O dtb -o "${BINARIES_DIR}/rpi-firmware/overlays/hub-rear-fans.dtbo" \
+	"${BOARD}/hub-rear-fans-overlay.dts"
 
 {
 	printf 'image boot.vfat {\n\tvfat {\n\t\tlabel = "HUBBOOT"\n\t\tfiles = {\n'

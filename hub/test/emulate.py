@@ -28,6 +28,8 @@ made, 8 GB, if it isn't there), --usb FILE (a USB stick's contents, for "plug"),
 a pretend router, which gives it the address 10.0.2.15).
 For Wi-Fi there is the kernel's pretend one: --set "HUB_WIFI_DRIVER=mac80211_hwsim". It has two
 radios, wlan0 and wlan1: the hub uses the first; the other can be somebody's access point.
+--fans: the case's fans, two-wire and PWM, and the cooler's, with the kernel's real drivers on
+pretend pins. There is no thermometer: for one, HUB_SYS (common/sensors.h).
 """
 import argparse, base64, gzip, os, pathlib, re, shutil, socket, struct, subprocess, sys, time
 
@@ -44,6 +46,7 @@ a.add_argument("--set", default="")
 a.add_argument("--ssd", type=pathlib.Path)
 a.add_argument("--usb", type=pathlib.Path)
 a.add_argument("--net", action="store_true")
+a.add_argument("--fans", action="store_true")
 a = a.parse_args()
 a.output.mkdir(parents=True, exist_ok=True)
 
@@ -77,7 +80,32 @@ def start_from(disk):
                           check=True, capture_output=True, text=True,
                           env={**os.environ, "MTOOLS_SKIP_CHECK": "1"}).stdout
     return re.search(r"root=\S+", said)[0]
+
+
+COMPUTER = ["qemu-system-aarch64", "-cpu", "cortex-a76", "-smp", "4", "-m", "2G"]
+
+
+def with_fans():
+    """The made-up computer's device tree, with fans on its GPIO chip: named as on the Pi
+    (board/hub-rear-fans-overlay.dts), but with their signal from software, and slow."""
+    tree, dtc = a.output / "computer.dtb", out_default / "host/bin/dtc"
+    subprocess.run([*COMPUTER, "-M", f"virt,dumpdtb={tree}"], check=True, capture_output=True)
+    text = subprocess.run([dtc, "-I", "dtb", "-O", "dts", tree], check=True, capture_output=True, text=True).stdout
+    gpio = re.search(r"pl061@[^{]*\{[^}]*phandle = <(\w+)>", text)[1]
+    nodes = "".join(f"""
+        hub_pwm{n}: hub_pwm{n} {{ compatible = "pwm-gpio"; #pwm-cells = <3>; gpios = <{gpio} {n} 0>; }};
+        {name} {{ compatible = "pwm-fan"; pwms = <&hub_pwm{n} 0 20000000 0>; cooling-levels = <0 255>; #cooling-cells = <2>; }};
+        """ for n, name in enumerate(("cooling_fan", "rear_fans"))) + f"""
+        gpio_fan {{ compatible = "gpio-fan"; gpios = <{gpio} 2 0>; gpio-fan,speed-map = <0 0>, <5000 1>; }};
+        """
+    end = text.rindex("};")
+    subprocess.run([dtc, "-I", "dts", "-O", "dtb", "-o", tree, "-"], input=text[:end] + nodes + text[end:],
+                   check=True, capture_output=True, text=True)
+    return ["-dtb", tree]
+
+
 serial_log = open(a.output / "serial.txt", "wb")
+fans = with_fans() if a.fans else []
 
 
 class Machine:
@@ -95,7 +123,7 @@ class Machine:
             disks += ["-drive", f"if=none,id=ssd,format=raw,file={a.ssd}",
                       "-device", "nvme,serial=1,drive=ssd"]
         self.qemu = subprocess.Popen([
-            "qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a76", "-smp", "4", "-m", "2G",
+            *COMPUTER, "-M", "virt", *fans,
             "-kernel", a.kernel, "-append",
             f"{start_from(a.ssd if ssd else card)} rootwait ro console=ttyAMA0,115200 vt.global_cursor_default=0 "
             "consoleblank=0 loglevel=1 usbhid.mousepoll=1 usbhid.kbpoll=1 "

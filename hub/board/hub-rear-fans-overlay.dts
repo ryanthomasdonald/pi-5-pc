@@ -1,0 +1,53 @@
+// The case's two fans, if they are PWM ones (four wires) with their signal on GPIO 18: any speed.
+// docs/HUB.md has the wiring. (Raspberry Pi's own overlays for such fans make the signal in
+// software; this is the Pi 5's hardware for it.) As the cooler's fan, the kernel can turn them
+// up by itself, when nobody else does.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2712";
+
+	fragment@0 {
+		target = <&rp1_gpio>;
+		__overlay__ {
+			hub_rear_pins: hub_rear_pins {
+				function = "pwm0";
+				pins = "gpio18";
+				bias-pull-down;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&rp1_pwm0>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&hub_rear_pins>;
+			status = "okay";
+		};
+	};
+
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			hub_rear_fans: rear_fans {
+				compatible = "pwm-fan";
+				#cooling-cells = <2>;
+				cooling-levels = <0 255>;
+				// channel 2 is GPIO 18; 40000 ns: the 25 kHz that such fans want
+				pwms = <&rp1_pwm0 2 40000 0>;
+			};
+		};
+	};
+
+	fragment@3 {
+		target = <&cooling_maps>;
+		__overlay__ {
+			rear {
+				trip = <&cpu_warm>;
+				cooling-device = <&hub_rear_fans 1 1>;
+			};
+		};
+	};
+};

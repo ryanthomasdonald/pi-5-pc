@@ -595,21 +595,26 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
 
 /* ---- cooling */
 
+static int four_wires(void) { return setting_int("HUB_CASE_FANS_WIRES", 2) == 4; }
+static int two_wires(void) { return !four_wires(); }
 static void cooling_now(char *out, size_t n)
 {
     float cpu, ssd;
     char c[16], s[16], d[80], p[100];
-    int k, pwm = -1, rpm = -1, cases = -1;
+    int k, pwm = -1, rpm = -1, cases = -1, rear = -1;
     sensors_warmth(&cpu, &ssd);
     warmth(c, sizeof(c), cpu);
     warmth(s, sizeof(s), ssd);
-    if (!sensors_named("pwmfan", d, sizeof(d))) {
+    if (!sensors_named("pwmfan", FAN_COOLER, d, sizeof(d))) {
         snprintf(p, sizeof(p), "%s/pwm1", d);
         pwm = sensors_number(p);
         snprintf(p, sizeof(p), "%s/fan1_input", d);
         rpm = sensors_number(p);
     }
-    if (!sensors_named("gpio_fan", d, sizeof(d))) {
+    if (four_wires() && !sensors_named("pwmfan", FAN_REAR, d, sizeof(d))) {
+        snprintf(p, sizeof(p), "%s/pwm1", d);
+        rear = sensors_number(p);
+    } else if (!sensors_named("gpio_fan", NULL, d, sizeof(d))) {
         snprintf(p, sizeof(p), "%s/pwm1", d);
         cases = sensors_number(p);
     }
@@ -618,7 +623,9 @@ static void cooling_now(char *out, size_t n)
         k += snprintf(out + k, n - (size_t)k, "   SSD %s", s);
     if (pwm >= 0)
         k += snprintf(out + k, n - (size_t)k, "   COOLER %d%%, %d RPM", (pwm * 100 + 127) / 255, rpm < 0 ? 0 : rpm);
-    if (cases >= 0)
+    if (rear >= 0)
+        snprintf(out + k, n - (size_t)k, "   CASE FANS %d%%", (rear * 100 + 127) / 255);
+    else if (cases >= 0)
         snprintf(out + k, n - (size_t)k, "   CASE FANS %s", cases ? "ON" : "OFF");
 }
 
@@ -627,10 +634,12 @@ static const option YES_NO[] = { { "0", "NO" }, { "1", "YES" }, { NULL, NULL } }
     FAN[] = { { "auto", "BY TEMPERATURE" }, { "0", "OFF" }, { "20", "20%" }, { "30", "30%" }, { "40", "40%" },
               { "50", "50%" }, { "60", "60%" }, { "70", "70%" }, { "80", "80%" }, { "90", "90%" },
               { "100", "FULL" }, { NULL, NULL } },
+    WIRES[] = { { "2", "2 WIRES: ON OR OFF" }, { "4", "4 WIRES: ANY SPEED" }, { NULL, NULL } },
     CASES[] = { { "auto", "BY TEMPERATURE" }, { "off", "OFF" }, { "on", "ON" }, { NULL, NULL } };
 static int fan_auto(void) { return !strcmp(setting_of("HUB_FAN", "auto"), "auto"); }
-static int cases_auto(void) { return !strcmp(setting_of("HUB_CASE_FANS", "auto"), "auto"); }
-static int any_auto(void) { return fan_auto() || cases_auto(); }
+static int cases_auto(void) { return two_wires() && !strcmp(setting_of("HUB_CASE_FANS", "auto"), "auto"); }
+static int rear_auto(void) { return four_wires() && !strcmp(setting_of("HUB_CASE_FANS_SPEED", "auto"), "auto"); }
+static int any_auto(void) { return fan_auto() || cases_auto() || rear_auto(); }
 
 static void cooling(void)
 {
@@ -643,7 +652,17 @@ static void cooling(void)
           .step = 1, .unit = "T", .here = fan_auto },
         { R_NUMBER, "  SLOWEST", "BELOW 30% IT MAY NOT START TURNING", "HUB_FAN_LEAST", "30", .least = 20, .most = 100,
           .step = 5, .unit = "%", .here = fan_auto },
-        { R_PICK, "CASE FANS", "THE TWO IN THE CASE, ALWAYS TOGETHER: THEY ARE ON OR OFF", "HUB_CASE_FANS", "auto", .options = CASES },
+        { R_PICK, "CASE FAN TYPE", "2: THE ONES THAT CAME WITH THE CASE. 4: PWM FANS, SIGNAL ON GPIO 18",
+          "HUB_CASE_FANS_WIRES", "2", .options = WIRES },
+        { R_PICK, "CASE FANS", "THE TWO IN THE CASE, ALWAYS TOGETHER", "HUB_CASE_FANS", "auto", .options = CASES, .here = two_wires },
+        { R_PICK, "CASE FANS", "THE TWO IN THE CASE, ALWAYS TOGETHER", "HUB_CASE_FANS_SPEED", "auto", .options = FAN,
+          .here = four_wires },
+        { R_NUMBER, "  START AT", "THEY STOP AGAIN A LITTLE BELOW", "HUB_CASE_FANS_FROM", "45", .least = 30, .most = 70, .step = 1,
+          .unit = "T", .here = rear_auto },
+        { R_NUMBER, "  FULL SPEED AT", "IN BETWEEN THEY GET FASTER BIT BY BIT", "HUB_CASE_FANS_FULL", "70", .least = 40, .most = 75,
+          .step = 1, .unit = "T", .here = rear_auto },
+        { R_NUMBER, "  SLOWEST", "MOST PWM FANS NEED 20% TO KEEP TURNING", "HUB_CASE_FANS_LEAST", "20", .least = 20, .most = 100,
+          .step = 5, .unit = "%", .here = rear_auto },
         { R_NUMBER, "  START AT", "THEY STOP AGAIN A LITTLE BELOW", "HUB_CASE_FANS_AT", "60", .least = 30, .most = 75, .step = 1,
           .unit = "T", .here = cases_auto },
         { R_PICK, "SSD COUNTS TOO", "A WARM SSD STARTS THE FANS AS WELL", "HUB_FAN_SSD", "1", .options = YES_NO, .here = any_auto },

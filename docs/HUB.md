@@ -28,6 +28,7 @@ driver library) and `overlays/sunfounder-pironman5.dtbo`.
 | Screen, 0.96", 128x64, white, SSD1306 | I2C bus 1, address 0x3C | `hub/panel`, through `/dev/i2c-1` |
 | 4 WS2812 lights | GPIO 10 (jumper J9, upper pins) | `hub/panel`, through the kernel's `/dev/leds0`: `dtoverlay=ws2812-pio,gpio=10,num_leds=64` (room for more on RGB OUT) |
 | 2 case fans, on or off only | GPIO 6, together (J9, lower pins) | `hub/panel`, through the kernel's `dtoverlay=gpio-fan,gpiopin=6,temp=60000` |
+| PWM fans instead of those (4 wires, any speed) | GPIO 18, to be wired: "PWM fans in the case" | `hub/panel`, through the kernel's driver for such fans: `dtoverlay=hub-rear-fans` |
 | Cooler's fan, with speed control | the Pi's fan connector | `hub/panel`, by temperature, through the kernel's driver for it |
 | Power button | the Pi's own (J2 pads) | `hub/panel`: an input device, `pwr_button` |
 | Infrared receiver, 38 kHz | GPIO 13 (jumper J8) | kernel: `dtoverlay=gpio-ir,gpio_pin=13` |
@@ -227,7 +228,7 @@ PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
   it has power, or a battery in the case's holder.
 * **Fans**: `fans.c`. Once a second it looks at the processor's temperature, and the SSD's, and sets
   the cooler's fan to any speed between: up quickly, down slowly, off when it is cool. The case's go on
-  and off. The kernel, which would do it in steps, stays underneath with its thresholds moved up to 80
+  and off, or, with PWM fans, have a curve of their own. The kernel, which would do it in steps, stays underneath with its thresholds moved up to 80
   degrees: should this program ever stop, the fans still go to full speed there. From 75 degrees all of
   them do, whatever is set. The Pi's own limits (slower from 80, off at 110) aren't touched.
 
@@ -258,7 +259,7 @@ does not help: it is started again; put `HUB_SCREEN=0` in `hub.env` first).
 3. **In the case**, check the jumpers: J9 has two, for the lights (upper pins) and the fans (lower).
    J8, the infrared receiver, can stay as it is.
 4. Then look at `/tmp/hub-panel.log`: "screen yes, lights yes, button yes, cooler's
-   fan yes, case fans yes". The same can be tried in the menu, under "Settings".
+   fan yes, case fans yes". ("with PWM yes" is there without such fans as well.) The same can be tried in the menu, under "Settings".
 5. **The SSD**: with it in the case and the hub's card in the Pi, "Install on the SSD" in the menu.
    If the menu doesn't have that, the Pi doesn't see the SSD: check its flat cable first.
    If the Pi then doesn't start without the card, it is the settings of step 1.
@@ -295,8 +296,9 @@ Each ends with something to try.
    after pulling the power. Wi-Fi with the kernel's pretend radios and a real access point: WPA2 and
    WPA3, a wrong password, a name and a password with special characters, connected again after a
    power cut, forgotten, switched off. A cable with a pretend router: its address, a fixed one, the clock.
-   The fans in a folder that looks like the Pi's. Not tried yet: the Pi's own Wi-Fi chip, and the real
-   fans and lights.*
+   The fans through the kernel's real drivers on pretend pins (`emulate.py --fans`), from 39 to 76 degrees,
+   PWM ones in the case as well; their overlay merges into both Pi 5 device trees. Not tried yet: the Pi's
+   own Wi-Fi chip, and the real fans and lights.*
 6. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 
@@ -307,7 +309,7 @@ the page. There it is `hub.env`, which can be edited on a PC as well and explain
 
 | Page | What can be set |
 |---|---|
-| **Cooling** | The cooler's fan: by temperature (where it starts, where it is at full speed, its slowest), or one speed. The case's: by temperature, on, off. Whether the SSD counts. The temperatures and speeds of now. |
+| **Cooling** | The cooler's fan: by temperature (where it starts, where it is at full speed, its slowest), or one speed. The case's: which kind they are; by temperature, on, off, or, for PWM fans, one speed. Whether the SSD counts. The temperatures and speeds of now. |
 | **Lights** | Brightness; the game's colour, still, breathing, flowing, rainbow, or the temperature; the colour of all or of each one, also mixed; speed; whether they move, hold still or go dark in a game; the flash when hurt; how many (RGB OUT). |
 | **Front screen** | On, brightness, upside down, what it shows in a game, when it goes dark, degrees C or F, how long the power button is held. |
 | **Network** | Cable and Wi-Fi: on, address (from the router, or fixed). Wi-Fi: which network, the country. The hub's name; SSH and its password. |
@@ -331,25 +333,44 @@ it. The cable goes before Wi-Fi. `/tmp/hub-net.log` and `/tmp/wifi.log` say what
   hub is in a network with strangers.
 * Passwords are typed as on a keyboard with US letters. They can be seen while one types.
 
-### Case fans with a speed of their own (not built)
+### PWM fans in the case
 
-The case's own fans have two wires, and its board only switches those: on or off, on the minus side
-(Q1, GPIO 6). Fans with four wires (PWM), such as Noctua's NF-A4x10 5V PWM, get their speed from a signal on
-the fourth. The case's fans are 40x40x10 mm, 5 V, 0.1 A; the Noctua is 40x40 as well, a millimetre
-or two thicker, 5 V, 0.07 A. What it would take:
+The case's own fans have two wires, and its board only switches those: on or off (GPIO 6; the
+transistor, Q1, is on the minus side). Fans with four wires get their speed from a signal on one of
+them. The hub makes it on GPIO 18, which the case doesn't use, for both fans together: 25 kHz, by the Pi's
+own hardware for that, so it costs a game nothing.
 
-* **Plus and minus** from a 5V and a GND pin of the board's pin header, not from FAN1 and FAN2: with the minus side
-  switched off there, the signal wire would be pulled to 5 V.
-* **The signal** from GPIO 18 (pin 12), for both fans: one of the Pi 5's four pins with a PWM of its own
-  (12, 13, 18, 19), and the case doesn't use it. 25 kHz.
-* **In between a 74AHCT125** (or another chip that makes 5 V out of 3.3): the fan pulls that wire up itself, to
-  3.3 or 5 V, and the Pi's pins are made for 3.3.
-* To see their speed as well: each fan's own wire for that (green on Noctua's; two pulses a turn, open
-  collector) to a free pin, with the Pi's pull-up to 3.3 V.
-* **In the hub**: the PWM in `config.txt`, and `fans.c` using the cooler's curve for them, too.
+**What to buy**
 
-A three-wire fan doesn't have that signal: its third only tells its speed. It could just be switched on and off, as
-the ones that come with the case.
+* Two 40 x 40 x 10 mm fans for **5 V** with PWM: Noctua's is called "NF-A4x10 **5V PWM**". (There is a
+  "NF-A4x10 PWM" too: that one is for 12 V.) It is a millimetre or two thicker than the case's: longer screws
+  may be needed. It has no light.
+* One **74AHCT125** (as "SN74AHCT125N" it has legs to put in a small breadboard or to solder). The fan pulls
+  its signal wire up to 3.3 or 5 V itself, and the Pi's pins are made for 3.3 V. This chip keeps the two apart.
+* A 10 kOhm resistor, a 100 nF capacitor, a few jumper wires.
+
+**How to connect it**, with the power unplugged. The names of the Pi's pins are printed on the case's board.
+
+| From the case's pin header | To the chip | To the fans |
+|---|---|---|
+| **5V** (pin 2 or 4) | 14; also 10 and 13 (switches the two unused parts off) | both yellow wires |
+| **GND** (pin 6 or 14) | 7; also 1 and 4 (switches the two parts on); also 9 and 12 (unused) | both black wires |
+| **18** (pin 12) | 2 and 5 | |
+| | 3 | the first fan's blue wire |
+| | 6 | the second fan's blue wire |
+
+The resistor goes from GPIO 18 to GND: with it the fans stay off when the Pi is off, as 5V is still there
+then. The capacitor goes from the chip's pin 14 to 7, close to it. The green wires (they tell the speed)
+stay free. The case's own pins, FAN1 and FAN2, stay empty. Other makers' fans may have other colours.
+
+**Then**, in the hub: "Settings", "Cooling", "Case fan type": "4 wires". To try it, set "Case fans" to 20% and
+to full: that can be heard. When the Pi starts they may run at full speed for a few seconds.
+
+* They always run at full speed: the signal doesn't get there (blue wires, chip).
+* They don't turn at all: no power (yellow, black), or the speed is below what they need.
+
+A fan with three wires doesn't have that signal: its third only tells its speed. In this case it would go on
+and off, as the ones it comes with.
 
 ## Licences
 

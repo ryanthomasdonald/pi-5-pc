@@ -388,9 +388,10 @@ static void open_parts(void)
     if (P.watch_fd >= 0)
         inotify_add_watch(P.watch_fd, HUB_RUN, IN_CLOSE_WRITE | IN_MOVED_TO);
     find_screen();
-    fprintf(stderr, "panel: screen %s, lights %s, button %s, cooler's fan %s, case fans %s\n",
+    fprintf(stderr, "panel: screen %s, lights %s, button %s, cooler's fan %s, case fans %s, with PWM %s\n",
             P.has_screen ? "yes" : "no", P.lit.fd >= 0 ? "yes" : "no", P.button_fd >= 0 ? "yes" : "no",
-            P.fan.pwm[0] ? "yes" : "no", P.fan.case_pwm[0] ? "yes" : "no");
+            P.fan.cooler.pwm[0] ? "yes" : "no", P.fan.case_pwm[0] ? "yes" : "no",
+            P.fan.rear.pwm[0] ? "yes" : "no");
 }
 
 int panel_run(void)
