@@ -19,12 +19,14 @@ rm -f "${TARGET_DIR}/etc/init.d/S01seedrng" "${TARGET_DIR}/etc/init.d/S50crond"
 
 # The games' launchers, as they are in their repositories...
 for f in doom/usr/bin/rdoom-launch doom/usr/sbin/rdoom-data doom/usr/sbin/rdoom-net \
-	quake/usr/bin/rquake-launch half-life/usr/bin/rhl-launch half-life/usr/bin/rhl-coldplug; do
+	quake/usr/bin/rquake-launch quake/usr/sbin/rquake-net half-life/usr/bin/rhl-launch half-life/usr/bin/rhl-coldplug; do
 	install -D -m 0755 "$(common "${f%%/*}")/rootfs-overlay/${f#*/}" "${TARGET_DIR}/${f#*/}"
 done
-# ...but for a few lines of DOOM's
-patch -d "${TARGET_DIR}" -p5 -s -N --no-backup-if-mismatch \
-	-i "${HUB}/patches/doom/0002-scripts-run-from-the-hub.patch"
+# ...but for a few lines of DOOM's, and of Quake's
+for p in doom quake; do
+	patch -d "${TARGET_DIR}" -p5 -s -N --no-backup-if-mismatch \
+		-i "${HUB}/patches/${p}/0002-scripts-run-from-the-hub.patch"
+done
 
 # KEY=value lines on standard input replace those settings in a file.
 set_in() {
