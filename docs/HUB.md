@@ -331,10 +331,11 @@ they were gone, and something else could be there: with the first new weapon, or
 for its cross, or the pain's red triangle for a 1, and the sight was missing. Now they stay, they are all loaded with
 the level, and none is drawn without a look at its name.
 
-**The HUD's 3 and 7, and the menu's cursor** (`0007-digits-and-cursor.patch`). In Half-Life's own pictures the 3 and the 7 are one row
-lower than the other digits, in all sizes but the smallest. They are moved up when they are loaded; the files stay as they
-are. The cursor was a picture of 12x19 pixels, and enlarging it left black dots around the edge: now it is made in the size it
-has on the screen.
+**The HUD's digits in line, and the menu's cursor** (`0007-digits-and-cursor.patch`). In Half-Life's own pictures the 3 and the 7 are a
+row lower than the other digits, in all sizes but the smallest, and few stand in the middle of their boxes: "70" had 6 pixels between its
+digits, "07" had 14. They are put in line and in the middle when they are loaded; the files stay as they are. All boxes keep one
+width, or a number would jump sideways as it changes. The cursor was a picture of 12x19 pixels, and enlarging it left black dots
+around the edge: now it is made in the size it has on the screen.
 
 **Saves from Steam** (`hub/patches/rhl-gamecode`). The original game saves crates, barrels, rocks and the chargers on the walls
 with a part less than the free game code expects, which then read nothing at all of them: everything broke like glass, had
