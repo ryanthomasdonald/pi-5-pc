@@ -4,6 +4,7 @@
 #
 #   hub-net apply     at start (S40network), and after a change: does only what is different
 #   hub-net joined    Wi-Fi has connected to a network: ask there for an address
+#   hub-net report    how the Wi-Fi is doing, into wifi-log.txt on HUBDATA (without passwords)
 #   hub-net stop
 #
 # What is switched off isn't running: without Wi-Fi there is no driver for it loaded, no program,
@@ -64,6 +65,42 @@ clock() {
 	rmdir "$STATE/clock.busy"
 }
 
+# What one needs to know about a Wi-Fi that doesn't connect, or not for long. Written when the settings
+# have tried to connect, and when the hub is shut down. Of the access points' addresses only the end.
+report() {
+	[ "${HUB_WIFI:-0}" = 1 ] && [ -d /sys/class/net/$WIFI ] || return
+	{
+		echo "The hub's Wi-Fi: what it did. (To find out why it doesn't connect. No passwords in here.)"
+		echo "Hub $(cat /etc/hub-version), on for $(cut -d. -f1 /proc/uptime) s, country ${HUB_WIFI_COUNTRY:-not set}"
+		echo
+		echo "Now:"
+		iw dev $WIFI link
+		iw dev $WIFI station dump | grep -E 'signal|bitrate|failed|retries|loss|connected time'
+		echo
+		echo "Networks it knows or has tried, as it saw them last (MHz, dBm):"
+		iw dev $WIFI scan dump | awk -v known="$(sed -n -e 's/^[[:space:]]*ssid="\(.*\)"$/\1/p' \
+			-e "s/.*(SSID='\(.*\)' freq=.*/\1/p" "$RUN/wifi.conf" /tmp/wifi.log)" '
+			function out() { if (ssid != "" && index("\n" known "\n", "\n" ssid "\n")) print "  " freq "  " signal " " how "  " ssid; else if (freq) others++ }
+			/^BSS / { out(); ssid = how = signal = ""; freq = 0 }
+			$1 == "freq:" { freq = $2 }
+			$1 == "signal:" { signal = $2 }
+			$1 == "SSID:" { ssid = substr($0, index($0, "SSID: ") + 6) }
+			/Authentication suites:/ { sub(/.*suites:/, ""); how = how $0 }
+			END { out(); print "  and " others + 0 " others" }'
+		echo
+		echo "The chip and its driver:"
+		iw phy | grep -E 'HANDSHAKE|SAE|AUTHENTICATE' | sort -u
+		dmesg | grep -iE 'brcm|cfg80211|ieee80211|wlan' | tail -n 40
+		echo
+		echo "The hub (seconds since the start):"
+		grep '^[0-9]' "$LOG" | tail -n 60
+		echo
+		echo "wpa_supplicant:"
+		tail -n 200 /tmp/wifi.log
+	} 2>&1 | sed -E 's/([0-9a-fA-F]{2}:){5}([0-9a-fA-F]{2})/(..:\2)/g' > "$RUN/wifi-log.txt"
+	/usr/sbin/hub-env save 9>&-
+}
+
 # ---- one connection
 
 ends() {	# ends NAME: the program in NAME.pid, and waits until it has
@@ -114,6 +151,21 @@ cable() {
 	fi
 }
 
+# Until 30 December 2026 networks that have WPA2 and WPA3 were saved with both, and WPA3 was taken: that
+# is less reliable with this chip. (Not of one that hides its name: which it has isn't known.)
+wpa2_first() {
+	awk '/^network=/ { block = 1; hidden = 0; n = 0 }
+		block { line[n++] = $0; if ($0 ~ /scan_ssid=1/) hidden = 1 }
+		!block { print }
+		block && /^}/ {
+			for (i = 0; i < n; i++) {
+				if (!hidden && line[i] ~ /key_mgmt=.*WPA-PSK/) sub(/ SAE$/, "", line[i])
+				print line[i]
+			}
+			block = 0
+		}'
+}
+
 wifi_off() {
 	ends $WIFI
 	ends wpa
@@ -155,14 +207,15 @@ wifi() {
 				echo "update_config=1"
 				echo "sae_pwe=2"
 				[ -n "$HUB_WIFI_COUNTRY" ] && echo "country=$HUB_WIFI_COUNTRY"
-				grep -v -E '^(ctrl_interface|update_config|sae_pwe|country)=' "$RUN/wifi.conf" 2>/dev/null
+				grep -v -E '^(ctrl_interface|update_config|sae_pwe|country)=' "$RUN/wifi.conf" 2>/dev/null |
+					wpa2_first
 			} > "$RUN/wifi.conf.new"
 			mv "$RUN/wifi.conf.new" "$RUN/wifi.conf"
 		)
 		ip link set $WIFI up
 		# (it sleeps between packets otherwise, up to 0.1 s: that is for batteries)
 		iw dev $WIFI set power_save off 2>> "$LOG"
-		wpa_supplicant -i $WIFI -D nl80211 -c "$RUN/wifi.conf" 9>&- > /tmp/wifi.log 2>&1 &
+		wpa_supplicant -t -i $WIFI -D nl80211 -c "$RUN/wifi.conf" 9>&- > /tmp/wifi.log 2>&1 &
 		echo $! > "$STATE/wpa.pid"
 		forget wifi-address
 	fi
@@ -196,9 +249,15 @@ joined)
 	flock 9
 	address $WIFI "$HUB_WIFI_ADDRESS" "$HUB_WIFI_ROUTER" "$HUB_WIFI_DNS"
 	;;
+report)
+	exec 9> "$STATE/lock"
+	flock 9
+	report
+	;;
 stop)
 	exec 9> "$STATE/lock"
 	flock 9
+	report
 	[ "$(cat "$STATE/wifi.is" 2>/dev/null)" = off ] || wifi_off
 	ends $CABLE
 	drop $CABLE
@@ -219,7 +278,7 @@ deconfig)
 leasefail|nak)
 	;;
 *)
-	echo "usage: hub-net apply|joined|stop" >&2
+	echo "usage: hub-net apply|joined|report|stop" >&2
 	exit 2
 	;;
 esac

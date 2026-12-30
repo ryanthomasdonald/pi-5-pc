@@ -17,6 +17,7 @@ static struct {
     int ask, hear;              /* commands; what happens */
     char mine[2][64];
     int joining, is_new;        /* its number, or -1 */
+    int then_sae;               /* it may have WPA3 as well, to be tried next */
     double since, asked;
     int misses;
 } F = { .ask = -1, .hear = -1, .joining = -1 };
@@ -271,6 +272,7 @@ int wifi_join(const wifi_net *n, const char *password)
 {
     char a[64];
     int id = n->known, bad = 0;
+    F.then_sae = 0;
     while (recv(F.hear, a, sizeof(a), MSG_DONTWAIT) > 0)
         ;                       /* (what was before) */
     F.is_new = id < 0;
@@ -284,8 +286,10 @@ int wifi_join(const wifi_net *n, const char *password)
         bad |= tell("SET_NETWORK %d scan_ssid 1", id);
     if (F.is_new && n->lock == LOCK_PASSWORD) {
         int psk = n->keys & KEY_PSK, sae = n->keys & KEY_SAE;
-        /* (802.11w: WPA3 insists on it, WPA2 may have it) */
-        bad |= tell("SET_NETWORK %d key_mgmt %s%s", id, psk ? "WPA-PSK WPA-PSK-SHA256 " : "", sae ? "SAE" : "");
+        /* A network with both: WPA2 first, which is the more reliable one with the Pi's chip.
+         * (802.11w: WPA3 insists on it, WPA2 may have it) */
+        F.then_sae = psk && sae;
+        bad |= tell("SET_NETWORK %d key_mgmt %s", id, psk ? "WPA-PSK WPA-PSK-SHA256" : "SAE");
         bad |= tell("SET_NETWORK %d ieee80211w %d", id, psk ? 1 : 2);
         if (psk)
             bad |= tell("SET_NETWORK %d psk \"%s\"", id, password);
@@ -305,6 +309,18 @@ int wifi_join(const wifi_net *n, const char *password)
     return -1;
 }
 
+/* It didn't work with WPA2: once more, with WPA3. */
+static int now_sae(void)
+{
+    if (!F.then_sae)
+        return 0;
+    F.then_sae = 0;
+    F.since = seconds();
+    F.misses = 0;
+    return !tell("DISABLE_NETWORK %d", F.joining) && !tell("SET_NETWORK %d key_mgmt SAE", F.joining) &&
+           !tell("SET_NETWORK %d ieee80211w 2", F.joining) && !tell("SELECT_NETWORK %d", F.joining);
+}
+
 join_state wifi_join_state(void)
 {
     char e[512], a[2048], v[32];
@@ -319,8 +335,8 @@ join_state wifi_join_state(void)
         if (strstr(e, "CTRL-EVENT-SSID-TEMP-DISABLED") || strstr(e, "CTRL-EVENT-ASSOC-REJECT") ||
             strstr(e, "CTRL-EVENT-AUTH-REJECT"))
             F.misses++;
-        if (strstr(e, "CTRL-EVENT-NETWORK-NOT-FOUND") && t > 12)
-            return JOIN_NOT_THERE;
+        if (strstr(e, "CTRL-EVENT-NETWORK-NOT-FOUND") && t > (F.then_sae ? 6 : 12))
+            return now_sae() ? JOIN_WAITS : JOIN_NOT_THERE;
     }
     if (seconds() - F.asked < 0.25)
         return JOIN_WAITS;
@@ -328,7 +344,9 @@ join_state wifi_join_state(void)
     if (ask_on(F.ask, "STATUS", a, sizeof(a)) == 0 && value_of(a, "wpa_state", v, sizeof(v)) == 0 &&
         !strcmp(v, "COMPLETED") && value_of(a, "id", v, sizeof(v)) == 0 && atoi(v) == F.joining)
         return JOIN_DONE;
-    return F.misses >= 3 || t > 40 ? JOIN_FAILED : JOIN_WAITS;
+    if (F.misses < 3 && t <= (F.then_sae ? 25 : 40))
+        return JOIN_WAITS;
+    return now_sae() ? JOIN_WAITS : JOIN_FAILED;
 }
 
 void wifi_join_end(int keep)

@@ -51,7 +51,7 @@ static const char *file(void) { return env("HUB_ENV", SETTINGS_NOW); }
 
 static struct {
     pid_t pid;
-    int saving, save, net, joined, failed;
+    int saving, save, net, joined, report, failed;
     double net_at;
     int unsaved;
 } J;
@@ -85,13 +85,16 @@ static void jobs(void)
     } else if (J.joined) {
         J.joined = 0;
         J.pid = run(env("HUB_NET_CMD", "/usr/sbin/hub-net"), "joined");
+    } else if (J.report) {
+        J.report = 0;
+        J.pid = run(env("HUB_NET_CMD", "/usr/sbin/hub-net"), "report");
     } else if (J.save) {
         J.save = 0;
         J.saving = 1;
         J.pid = run(env("HUB_ENV_CMD", "/usr/sbin/hub-env"), "save");
     }
 }
-static int busy(void) { return J.pid > 0 || J.net || J.joined || J.save; }
+static int busy(void) { return J.pid > 0 || J.net || J.joined || J.report || J.save; }
 
 static void change(const char *name, const char *value, int net)
 {
@@ -1020,10 +1023,11 @@ static void join(const wifi_net *n)
             !type("PASSWORD", n->name, "ENTER: CONNECT   ESC: BACK   (KEYS AS ON A US KEYBOARD)", pass, sizeof(pass), check_password))
             return;
         int is = wifi_join(n, n->known < 0 ? pass : NULL) ? -JOIN_FAILED
-               : wait_for("WI-FI", "CONNECTING TO", n->name, join_done, 45);
+               : wait_for("WI-FI", "CONNECTING TO", n->name, join_done, 75);
         if (stop)
             return;
         wifi_join_end(is == 1);
+        J.report = is != 1;     /* (what happened: wifi-log.txt) */
         if (is == 1)
             break;
         if (is == 0)
