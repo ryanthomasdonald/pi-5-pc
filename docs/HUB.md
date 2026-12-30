@@ -313,8 +313,8 @@ Each ends with something to try.
    *Built. In the emulator (`hub/test`): the first start makes HUBDATA; DOOM and Quake (with
    LibreQuake's data) are played and quit back to the menu; a game that fails comes back to it as
    well; a DOOM save is there after pulling the power 2 s later; writing the image again keeps
-   HUBDATA; Shut Down does. **On a real Pi 5 (end of December 2026, without the case): all three games, shutting down, and a card of the
-   old layout rearranged.**
+   HUBDATA; Shut Down does. **On a real Pi 5 (end of December 2026, without the case): all three games, shutting down, and a folder
+   for each game on HUBDATA.**
    In the emulator also: The Ultimate DOOM and DOOM II (1.9): played, saved and quit; on a PC all of their
    68 maps and seven demos run without a memory error. Quake from its CD image (1.06): unpacked at the first start,
    played with its music, saved, loaded; all 38 maps without a memory error on a PC. Half-Life: a "valve" folder
