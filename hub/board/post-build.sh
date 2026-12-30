@@ -51,6 +51,9 @@ cp "${HUB}/board/data/README.txt" "${HUB}/board/data/hub.env" "${D}/"
 cp "$(common quake)/bootfs/rquake.env" "${D}/Quake/"
 cp "$(common half-life)/bootfs/rhl.env" "${D}/Half-Life/"
 echo 'RQUAKE_AUDIO_CARD=auto' | set_in "${D}/Quake/rquake.env"	# (the Pi 5 has no jack)
+# (empty: half the screen each way, in its own shape, until one picks another size in the menu)
+echo 'RQUAKE_VIDMODE=' | set_in "${D}/Quake/rquake.env"
+sed -i 's|^# number from the Video Modes menu (0 = 320x200|# number from the Video Modes menu. Empty: widescreen, an exact 2x (0 = 320x200|' "${D}/Quake/rquake.env"
 grep '^[A-Z]' "${GAMES}/half-life/buildroot/board/pi5/rhl.env" | set_in "${D}/Half-Life/rhl.env"
 
 # Versions: the hub's, and the games' (their launchers look for theirs)
