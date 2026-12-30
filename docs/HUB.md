@@ -281,12 +281,17 @@ at one end, black at the other). Textures, water, sky, fire and what glows are i
 * Classic is exactly the old picture: with it, every frame of the three demos and of all 38 maps is the same.
 * It costs memory, not looks: the frame and the lit textures take twice as much, and Quake reserves 128 MB, not 64.
   A 1920x1200 frame takes 6.7 to 6.9 ms on a Pi 5 instead of 5.7 to 6.0: 3 of 40,298 frames were over 16.7 ms, one at
-  the start of a level and two while saving from the menu, which waits for the card.
+  the start of a level and two while saving from the menu, which waited for the card (no longer: below).
 * Screenshots (F12) have all the colours too.
 
 **Blood, sparks and smoke in Quake have their right size** (`0005-particles.patch`). id's code doubled them with every
 320 pixels of width. That is right for 320 and 640, the sizes it was made for, but at 1920 they were 32 times as large
 instead of 5 (a limit of 24 pixels hid the worst of it). In id's own sizes nothing changes. Half-Life never had this.
+
+**Quake saves in the background** (`0007-save-in-the-background.patch`). The game stood still until a savegame was on the card, for about
+an eighth of a second. Now it writes the save to memory, and a thread takes it to the card in the same careful way (another name first, then in its place).
+Loading waits until it is there, and so does quitting. Only pulling the power in that eighth of a second loses the new save; the
+old one is still there then. The files are the same, byte for byte. Half-Life does this already.
 
 **Where the time goes** is in a file for both: `Quake/id1/slow-frames.txt` and `Half-Life/valve/slow-frames.txt`, for
 each map and size. Quake writes it when a level is loaded and on quitting. `RQUAKE_SLOW_LOG=0` in
@@ -324,6 +329,18 @@ colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames ov
   they have two each: a level change, and once an autosave, once the HUD's first pictures. The averages: 7.1 ms instead of 9.4, and 6.7 instead of 10.1.
 * `slow-frames.txt` has a line at the top: how long it takes to read a megabyte of the picture, and of other memory. On
   a Pi 5 that is 0.08 and 0.10 ms, for one core. "drawing" has the HUD in it when it is drawn together with the view.
+
+**Shorter level changes in Half-Life** (`0008-shorter-level-changes.patch`, and the kernel's `0002-fat-remember-folders.patch`).
+On a Pi 5 the picture stood still for 122 to 146 ms. Three things in it were for nothing:
+
+* Each time HUBDATA was made read-only again after saving, the kernel threw away what it knew of the drive's folders, and the next
+  level waited 30 ms for the card to find its map. FAT doesn't need that. In the emulator, listing a folder after a save now reads
+  nothing from the card, where it was 40 pieces. This is for all games, and for pictures and sounds that are looked for in play too.
+* The size of each file of the level was looked up, for players who would have to download it. With one player nobody does.
+* The map's text was read from the start for each of its doors, lifts and panes (up to 264 of them). Now once for all: the same result for
+  all 11,688 of them on 125 maps.
+
+On a PC, which has no card to wait for, that leaves 30 ms of 41. *The Pi's own numbers are still to come.*
 
 **The HUD's digits in HD** (`0006-sharp-hud.patch`). On large screens the engine draws the 25th anniversary's pictures, which
 are twice the size, instead of the ones the game asks for. It remembered where each was loaded, but after a level change

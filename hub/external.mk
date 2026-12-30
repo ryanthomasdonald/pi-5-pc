@@ -57,6 +57,7 @@ define HUB_PATCH_QUAKE
 	$(call hub-patch,RQUAKE_QUAKE,1,quake/0006-colors.patch,\
 		cl_parse.c cl_tent.c client.h d_fill.c d_init.c d_zpoint.c r_misc.c render.h \
 		sys_rquake.c vid.h view.c)
+	$(call hub-patch,RQUAKE_QUAKE,1,quake/0007-save-in-the-background.patch,host_cmd.c menu.c sys.h)
 	cp $(foreach f,r_jobs.c r_jobs.h slow_rquake.c slow_rquake.h,$(BR2_EXTERNAL_PI_HUB_PATH)/patches/quake/$(f)) $(@D)/
 	cp $(HUB_STATUS_H) $(@D)/
 	cp $(HUB_CHIP_H) $(@D)/platform/
@@ -77,6 +78,8 @@ define HUB_PATCH_HALF_LIFE
 	$(call hub-patch,RHL_ENGINE,1,half-life/0006-sharp-hud.patch,\
 		engine/client/client.h engine/client/dll_int/cl_game.c)
 	$(call hub-patch,RHL_ENGINE,1,half-life/0007-digits-and-cursor.patch,engine/platform/rpi/in_rpi.c)
+	$(call hub-patch,RHL_ENGINE,1,half-life/0008-shorter-level-changes.patch,\
+		engine/common/mod_bmodel.c engine/server/sv_init.c)
 	cp $(HUB_STATUS_H) $(@D)/engine/platform/rpi/
 endef
 RHL_ENGINE_POST_RSYNC_HOOKS += HUB_PATCH_HALF_LIFE
