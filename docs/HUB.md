@@ -265,6 +265,19 @@ DOOM's large pixels: there the CPU still does it. In a game's own size on the sc
 The statistics say which it was: PRESENT is "HARDWARE" with the chip. If it isn't wanted: `RQUAKE_HW_SCALE=0` in
 `Quake/rquake.env`, `RDOOM_HW_SCALE=0` in `DOOM/rdoom.env`, `RHL_HW_SCALE=0` in `Half-Life/rhl.env`.
 
+**Quake is drawn on all four cores** (`hub/patches/quake/r_jobs.c`). What is in view and in front is still worked
+out by one, which takes a few percent of the time. What it finds is queued, and all of them light the textures and
+draw the screen in strips of 16 lines, whoever is free the next one. The picture is the same as from one core, pixel
+for pixel. On a PC with four cores, in 1920x1200, a whole frame takes less than half the time. `r_threads 1` in
+Quake's console draws on one core, to compare.
+
+**Where the time goes** is in a file for both: `Quake/id1/slow-frames.txt` and `Half-Life/valve/slow-frames.txt`, for
+each map and size. Quake writes it when a level is loaded and on quitting. `RQUAKE_SLOW_LOG=0` in
+`Quake/rquake.env` turns it off.
+
+**On a Pi 5** (30 December 2026), Half-Life in 1920x1080, 17,444 frames of the resonance cascade and around it: 8.5 to 8.7
+ms a frame on average, 30 frames over 16.7 ms, among them the level changes. The menus take 12 to 17 ms.
+
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
 
@@ -380,10 +393,12 @@ Each ends with something to try.
    PWM ones in the case as well; their overlay merges into both Pi 5 device trees. Not tried yet: the Pi's
    own Wi-Fi chip, and the real fans and lights.*
 6. **HD.** Quake and Half-Life in the screen's own resolution, at 60 frames a second.
-   *Started: the sizes, true widescreen in Quake, the display chip for all three, 4K screens at 1080p. On a PC, all
-   38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error, and Quake's older sizes look
-   as before, pixel for pixel. Not measured yet: how fast that is on a Pi 5. Quake draws on one core, so
-   it will need the others for this.*
+   *Built: the sizes, true widescreen in Quake, the display chip for all three, 4K screens at 1080p, and Quake drawn on
+   all four cores. On a PC, all 38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error. Quake's
+   older sizes look as before, pixel for pixel; and every frame of its three demos, and of a look around all of its maps, is the
+   same from four cores as from one, with nothing for GCC's thread checker to find. **On a real Pi 5: Half-Life in 1920x1080 at 60,
+   with a few slow frames in the cascade ("The picture", above).** Not measured yet: Quake there. Left to do:
+   Half-Life's menus, and those few frames.*
 7. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 

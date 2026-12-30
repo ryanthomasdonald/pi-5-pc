@@ -1,0 +1,2100 @@
+diff --git a/Makefile.rquake b/Makefile.rquake
+--- a/Makefile.rquake
++++ b/Makefile.rquake
+@@ -79,10 +79,10 @@ QUAKE = cl_demo cl_input cl_main cl_parse cl_tent chase cmd common console \
+ 	d_sky d_sprite d_surf d_vars d_zpoint host host_cmd keys menu \
+ 	mathlib model net_loop net_main net_vcr \
+ 	nonintel pr_cmds pr_edict pr_exec r_aclip r_alias r_bsp r_light \
+-	r_draw r_efrag r_edge r_misc r_main r_sky r_sprite r_surf r_part \
++	r_draw r_efrag r_jobs r_edge r_misc r_main r_sky r_sprite r_surf r_part \
+ 	r_vars screen sbar sv_main sv_phys sv_move sv_user zone view wad \
+ 	world snd_dma snd_mem snd_mix \
+-	sys_rquake vid_rquake snd_rquake
++	sys_rquake vid_rquake slow_rquake snd_rquake
+ ifeq ($(VIDEO),web)
+ # The browser: no network play (net_none: the local game only), the CD
+ # music streamed from the disc image on the server (cd_web.c), the page's
+diff --git a/d_edge.c b/d_edge.c
+--- a/d_edge.c
++++ b/d_edge.c
+@@ -26,7 +26,7 @@ static int	miplevel;
+ 
+ float		scale_for_mip;
+ int			screenwidth;
+-int			ubasestep, errorterm, erroradjustup, erroradjustdown;
++PER_CORE int			ubasestep, errorterm, erroradjustup, erroradjustdown;
+ int			vstartscan;
+ 
+ // FIXME: should go away
+@@ -74,20 +74,19 @@ int D_MipLevelForScale (float scale)
+ 
+ /*
+ ==============
+-D_DrawSolidSurface
++D_DrawSolidSpans
+ ==============
+ */
+ 
+ // FIXME: clean this up
+ 
+-void D_DrawSolidSurface (surf_t *surf, int color)
++void D_DrawSolidSpans (espan_t *span, int color)
+ {
+-	espan_t	*span;
+ 	byte	*pdest;
+ 	int		u, u2, pix;
+ 	
+ 	pix = (color<<24) | (color<<16) | (color<<8) | color;
+-	for (span=surf->spans ; span ; span=span->pnext)
++	for ( ; span ; span=span->pnext)
+ 	{
+ 		pdest = (byte *)d_viewbuffer + screenwidth*span->v;
+ 		u = span->u;
+@@ -169,6 +168,8 @@ void D_CalcGradients (msurface_t *pface)
+ /*
+ ==============
+ D_DrawSurfaces
++
++RQUAKE hub: queues them (r_jobs.c). Their spans are used up
+ ==============
+ */
+ void D_DrawSurfaces (void)
+@@ -195,8 +196,7 @@ void D_DrawSurfaces (void)
+ 			d_zistepv = s->d_zistepv;
+ 			d_ziorigin = s->d_ziorigin;
+ 
+-			D_DrawSolidSurface (s, (int)(intptr_t)s->data & 0xFF);
+-			D_DrawZSpans (s->spans);
++			R_QueueSpans (DRAW_SOLID, (int)(intptr_t)s->data & 0xFF, s->spans);
+ 		}
+ 	}
+ 	else
+@@ -219,8 +219,7 @@ void D_DrawSurfaces (void)
+ 					R_MakeSky ();
+ 				}
+ 
+-				D_DrawSkyScans8 (s->spans);
+-				D_DrawZSpans (s->spans);
++				R_QueueSpans (DRAW_SKY, 0, s->spans);
+ 			}
+ 			else if (s->flags & SURF_DRAWBACKGROUND)
+ 			{
+@@ -230,8 +229,7 @@ void D_DrawSurfaces (void)
+ 				d_zistepv = 0;
+ 				d_ziorigin = -0.9;
+ 
+-				D_DrawSolidSurface (s, (int)r_clearcolor.value & 0xFF);
+-				D_DrawZSpans (s->spans);
++				R_QueueSpans (DRAW_SOLID, (int)r_clearcolor.value & 0xFF, s->spans);
+ 			}
+ 			else if (s->flags & SURF_DRAWTURB)
+ 			{
+@@ -257,8 +255,7 @@ void D_DrawSurfaces (void)
+ 				}
+ 
+ 				D_CalcGradients (pface);
+-				Turbulent8 (s->spans);
+-				D_DrawZSpans (s->spans);
++				R_QueueSpans (DRAW_WATER, 0, s->spans);
+ 
+ 				if (s->insubmodel)
+ 				{
+@@ -304,9 +301,7 @@ void D_DrawSurfaces (void)
+ 
+ 				D_CalcGradients (pface);
+ 
+-				(*d_drawspans) (s->spans);
+-
+-				D_DrawZSpans (s->spans);
++				R_QueueSpans (DRAW_WALL, 0, s->spans);
+ 
+ 				if (s->insubmodel)
+ 				{
+diff --git a/d_iface.h b/d_iface.h
+--- a/d_iface.h
++++ b/d_iface.h
+@@ -131,7 +131,7 @@ extern float	r_aliasuvscale;		// scale-up factor for screen u and v
+ extern int		r_pixbytes;
+ extern qboolean	r_dowarp;
+ 
+-extern affinetridesc_t	r_affinetridesc;
++extern PER_CORE affinetridesc_t	r_affinetridesc;
+ extern spritedesc_t		r_spritedesc;
+ extern zpointdesc_t		r_zpointdesc;
+ extern polydesc_t		r_polydesc;
+@@ -168,11 +168,6 @@ void D_FillRect (vrect_t *vrect, int color);
+ void D_DrawRect (void);
+ void D_UpdateRects (vrect_t *prect);
+ 
+-// currently for internal use only, and should be a do-nothing function in
+-// hardware drivers
+-// FIXME: this should go away
+-void D_PolysetUpdateTables (void);
+-
+ // these are currently for internal use only, and should not be used by drivers
+ extern int				r_skydirect;
+ extern byte				*r_skysource;
+@@ -184,7 +179,7 @@ extern byte				*r_skysource;
+ // !!! must be kept the same as in quakeasm.h !!!
+ #define TRANSPARENT_COLOR	0xFF
+ 
+-extern void *acolormap;	// FIXME: should go away
++extern PER_CORE void *acolormap;	// FIXME: should go away
+ 
+ //=======================================================================//
+ 
+@@ -203,7 +198,7 @@ typedef struct
+ 	int			surfheight;	// in mipmapped texels
+ } drawsurf_t;
+ 
+-extern drawsurf_t	r_drawsurf;
++extern PER_CORE drawsurf_t	r_drawsurf;
+ 
+ void R_DrawSurface (void);
+ void R_GenTile (msurface_t *psurf, void *pdest);
+diff --git a/d_local.h b/d_local.h
+--- a/d_local.h
++++ b/d_local.h
+@@ -45,6 +45,7 @@ typedef struct surfcache_s
+ 	unsigned			height;		// DEBUG only needed for debug
+ 	float				mipscale;
+ 	struct texture_s	*texture;	// checked for animating textures
++	int					batch;		// RQUAKE hub: r_batch when it was last queued
+ 	byte				data[4];	// width*height elements
+ } surfcache_t;
+ 
+@@ -62,19 +63,20 @@ extern qboolean		d_roverwrapped;
+ extern surfcache_t	*sc_rover;
+ extern surfcache_t	*d_initial_rover;
+ 
+-extern float	d_sdivzstepu, d_tdivzstepu, d_zistepu;
+-extern float	d_sdivzstepv, d_tdivzstepv, d_zistepv;
+-extern float	d_sdivzorigin, d_tdivzorigin, d_ziorigin;
++extern PER_CORE float	d_sdivzstepu, d_tdivzstepu, d_zistepu;
++extern PER_CORE float	d_sdivzstepv, d_tdivzstepv, d_zistepv;
++extern PER_CORE float	d_sdivzorigin, d_tdivzorigin, d_ziorigin;
+ 
+-fixed16_t	sadjust, tadjust;
+-fixed16_t	bbextents, bbextentt;
++extern PER_CORE fixed16_t	sadjust, tadjust;
++extern PER_CORE fixed16_t	bbextents, bbextentt;
+ 
+ 
+ void D_DrawSpans8 (espan_t *pspans);
+ void D_DrawSpans16 (espan_t *pspans);
+ void D_DrawZSpans (espan_t *pspans);
+ void Turbulent8 (espan_t *pspan);
+-void D_SpriteDrawSpans (sspan_t *pspan);
++void D_SpriteDrawSpans (sspan_t *pspan, int numspans);
++void D_DrawSolidSpans (espan_t *span, int color);
+ 
+ void D_DrawSkyScans8 (espan_t *pspan);
+ void D_DrawSkyScans16 (espan_t *pspan);
+@@ -109,3 +111,4 @@ extern float	d_scalemip[3];
+ 
+ extern void (*d_drawspans) (espan_t *pspan);
+ 
++#include "r_jobs.h"
+diff --git a/d_part.c b/d_part.c
+--- a/d_part.c
++++ b/d_part.c
+@@ -56,9 +56,7 @@ void D_DrawParticle (particle_t *pparticle)
+ {
+ 	vec3_t	local, transformed;
+ 	float	zi;
+-	byte	*pdest;
+-	short	*pz;
+-	int		i, izi, pix, count, u, v;
++	int		izi, pix, u, v;
+ 
+ // transform point
+ 	VectorSubtract (pparticle->org, r_origin, local);
+@@ -84,8 +82,6 @@ void D_DrawParticle (particle_t *pparticle)
+ 		return;
+ 	}
+ 
+-	pz = d_pzbuffer + (d_zwidth * v) + u;
+-	pdest = d_viewbuffer + d_scantable[v] + u;
+ 	izi = (int)(zi * 0x8000);
+ 
+ 	pix = izi >> d_pix_shift;
+@@ -95,112 +91,7 @@ void D_DrawParticle (particle_t *pparticle)
+ 	else if (pix > d_pix_max)
+ 		pix = d_pix_max;
+ 
+-	switch (pix)
+-	{
+-	case 1:
+-		count = 1 << d_y_aspect_shift;
+-
+-		for ( ; count ; count--, pz += d_zwidth, pdest += screenwidth)
+-		{
+-			if (pz[0] <= izi)
+-			{
+-				pz[0] = izi;
+-				pdest[0] = pparticle->color;
+-			}
+-		}
+-		break;
+-
+-	case 2:
+-		count = 2 << d_y_aspect_shift;
+-
+-		for ( ; count ; count--, pz += d_zwidth, pdest += screenwidth)
+-		{
+-			if (pz[0] <= izi)
+-			{
+-				pz[0] = izi;
+-				pdest[0] = pparticle->color;
+-			}
+-
+-			if (pz[1] <= izi)
+-			{
+-				pz[1] = izi;
+-				pdest[1] = pparticle->color;
+-			}
+-		}
+-		break;
+-
+-	case 3:
+-		count = 3 << d_y_aspect_shift;
+-
+-		for ( ; count ; count--, pz += d_zwidth, pdest += screenwidth)
+-		{
+-			if (pz[0] <= izi)
+-			{
+-				pz[0] = izi;
+-				pdest[0] = pparticle->color;
+-			}
+-
+-			if (pz[1] <= izi)
+-			{
+-				pz[1] = izi;
+-				pdest[1] = pparticle->color;
+-			}
+-
+-			if (pz[2] <= izi)
+-			{
+-				pz[2] = izi;
+-				pdest[2] = pparticle->color;
+-			}
+-		}
+-		break;
+-
+-	case 4:
+-		count = 4 << d_y_aspect_shift;
+-
+-		for ( ; count ; count--, pz += d_zwidth, pdest += screenwidth)
+-		{
+-			if (pz[0] <= izi)
+-			{
+-				pz[0] = izi;
+-				pdest[0] = pparticle->color;
+-			}
+-
+-			if (pz[1] <= izi)
+-			{
+-				pz[1] = izi;
+-				pdest[1] = pparticle->color;
+-			}
+-
+-			if (pz[2] <= izi)
+-			{
+-				pz[2] = izi;
+-				pdest[2] = pparticle->color;
+-			}
+-
+-			if (pz[3] <= izi)
+-			{
+-				pz[3] = izi;
+-				pdest[3] = pparticle->color;
+-			}
+-		}
+-		break;
+-
+-	default:
+-		count = pix << d_y_aspect_shift;
+-
+-		for ( ; count ; count--, pz += d_zwidth, pdest += screenwidth)
+-		{
+-			for (i=0 ; i<pix ; i++)
+-			{
+-				if (pz[i] <= izi)
+-				{
+-					pz[i] = izi;
+-					pdest[i] = pparticle->color;
+-				}
+-			}
+-		}
+-		break;
+-	}
++	R_QueueParticle (u, v, izi, pix, pparticle->color);
+ }
+ 
+ #endif	// !id386
+diff --git a/d_polyse.c b/d_polyse.c
+--- a/d_polyse.c
++++ b/d_polyse.c
+@@ -41,57 +41,62 @@ typedef struct {
+ typedef struct {
+ 	int		isflattop;
+ 	int		numleftedges;
+-	int		*pleftedgevert0;
+-	int		*pleftedgevert1;
+-	int		*pleftedgevert2;
++	int		leftedgevert0;		// RQUAKE hub: which of r_p (there is one for each core)
++	int		leftedgevert1;
++	int		leftedgevert2;
+ 	int		numrightedges;
+-	int		*prightedgevert0;
+-	int		*prightedgevert1;
+-	int		*prightedgevert2;
++	int		rightedgevert0;
++	int		rightedgevert1;
++	int		rightedgevert2;
+ } edgetable;
+ 
+-int	r_p0[6], r_p1[6], r_p2[6];
++static PER_CORE int	r_p[3][6];
++#define r_p0	r_p[0]
++#define r_p1	r_p[1]
++#define r_p2	r_p[2]
+ 
+-byte		*d_pcolormap;
++static PER_CORE byte	*d_pcolormap;
+ 
+ int			d_aflatcolor;
+-int			d_xdenom;
+-
+-edgetable	*pedgetable;
+-
+-edgetable	edgetables[12] = {
+-	{0, 1, r_p0, r_p2, NULL, 2, r_p0, r_p1, r_p2 },
+-	{0, 2, r_p1, r_p0, r_p2,   1, r_p1, r_p2, NULL},
+-	{1, 1, r_p0, r_p2, NULL, 1, r_p1, r_p2, NULL},
+-	{0, 1, r_p1, r_p0, NULL, 2, r_p1, r_p2, r_p0 },
+-	{0, 2, r_p0, r_p2, r_p1,   1, r_p0, r_p1, NULL},
+-	{0, 1, r_p2, r_p1, NULL, 1, r_p2, r_p0, NULL},
+-	{0, 1, r_p2, r_p1, NULL, 2, r_p2, r_p0, r_p1 },
+-	{0, 2, r_p2, r_p1, r_p0,   1, r_p2, r_p0, NULL},
+-	{0, 1, r_p1, r_p0, NULL, 1, r_p1, r_p2, NULL},
+-	{1, 1, r_p2, r_p1, NULL, 1, r_p0, r_p1, NULL},
+-	{1, 1, r_p1, r_p0, NULL, 1, r_p2, r_p0, NULL},
+-	{0, 1, r_p0, r_p2, NULL, 1, r_p0, r_p1, NULL},
++static PER_CORE int	d_xdenom;
++
++static PER_CORE const edgetable	*pedgetable;
++
++static const edgetable	edgetables[12] = {
++	{0, 1, 0, 2, 0, 2, 0, 1, 2 },
++	{0, 2, 1, 0, 2,   1, 1, 2, 0},
++	{1, 1, 0, 2, 0, 1, 1, 2, 0},
++	{0, 1, 1, 0, 0, 2, 1, 2, 0 },
++	{0, 2, 0, 2, 1,   1, 0, 1, 0},
++	{0, 1, 2, 1, 0, 1, 2, 0, 0},
++	{0, 1, 2, 1, 0, 2, 2, 0, 1 },
++	{0, 2, 2, 1, 0,   1, 2, 0, 0},
++	{0, 1, 1, 0, 0, 1, 1, 2, 0},
++	{1, 1, 2, 1, 0, 1, 0, 1, 0},
++	{1, 1, 1, 0, 0, 1, 2, 0, 0},
++	{0, 1, 0, 2, 0, 1, 0, 1, 0},
+ };
+ 
+ // FIXME: some of these can become statics
+-int				a_sstepxfrac, a_tstepxfrac, r_lstepx, a_ststepxwhole;
+-int				r_sstepx, r_tstepx, r_lstepy, r_sstepy, r_tstepy;
+-int				r_zistepx, r_zistepy;
+-int				d_aspancount, d_countextrastep;
+-
+-spanpackage_t			*a_spans;
+-spanpackage_t			*d_pedgespanpackage;
+-static int				ystart;
+-byte					*d_pdest, *d_ptex;
+-short					*d_pz;
+-int						d_sfrac, d_tfrac, d_light, d_zi;
+-int						d_ptexextrastep, d_sfracextrastep;
+-int						d_tfracextrastep, d_lightextrastep, d_pdestextrastep;
+-int						d_lightbasestep, d_pdestbasestep, d_ptexbasestep;
+-int						d_sfracbasestep, d_tfracbasestep;
+-int						d_ziextrastep, d_zibasestep;
+-int						d_pzextrastep, d_pzbasestep;
++static PER_CORE int				a_sstepxfrac, a_tstepxfrac, r_lstepx, a_ststepxwhole;
++static PER_CORE int				r_sstepx, r_tstepx, r_lstepy, r_sstepy, r_tstepy;
++static PER_CORE int				r_zistepx, r_zistepy;
++static PER_CORE int				d_aspancount, d_countextrastep;
++
++static PER_CORE spanpackage_t			*a_spans;
++static PER_CORE spanpackage_t			*d_pedgespanpackage;
++static PER_CORE int						ystart;
++static PER_CORE byte					*d_pdest, *d_ptex;
++static PER_CORE short					*d_pz;
++static PER_CORE int						d_sfrac, d_tfrac, d_light, d_zi;
++static PER_CORE int						d_ptexextrastep, d_sfracextrastep;
++static PER_CORE int						d_tfracextrastep, d_lightextrastep, d_pdestextrastep;
++static PER_CORE int						d_lightbasestep, d_pdestbasestep, d_ptexbasestep;
++static PER_CORE int						d_sfracbasestep, d_tfracbasestep;
++static PER_CORE int						d_ziextrastep, d_zibasestep;
++static PER_CORE int						d_pzextrastep, d_pzbasestep;
++
++static PER_CORE int		a_firstline;	// of a_spans
+ 
+ typedef struct {
+ 	int		quotient;
+@@ -102,9 +107,8 @@ static adivtab_t	adivtab[32*32] = {
+ #include "adivtab.h"
+ };
+ 
+-byte	*skintable[MAX_LBM_HEIGHT];
+-int		skinwidth;
+-byte	*skinstart;
++// (it was a table of rows, made anew for each skin)
++#define SKIN(s, t)	(((byte *)r_affinetridesc.pskin)[((t)>>16) * r_affinetridesc.skinwidth + ((s)>>16)])
+ 
+ void D_PolysetDrawSpans8 (spanpackage_t *pspanpackage);
+ void D_PolysetCalcGradients (int skinwidth);
+@@ -157,7 +161,8 @@ void D_PolysetDrawFinalVerts (finalvert_t *fv, int numverts)
+ 	// valid triangle coordinates for filling can include the bottom and
+ 	// right clip edges, due to the fill rule; these shouldn't be drawn
+ 		if ((fv->v[0] < r_refdef.vrectright) &&
+-			(fv->v[1] < r_refdef.vrectbottom))
++			(fv->v[1] < r_refdef.vrectbottom) &&
++			fv->v[1] >= strip_top && fv->v[1] < strip_bottom)
+ 		{
+ 			z = fv->v[5]>>16;
+ 			zbuf = zspantable[fv->v[1]] + fv->v[0];
+@@ -166,7 +171,7 @@ void D_PolysetDrawFinalVerts (finalvert_t *fv, int numverts)
+ 				int		pix;
+ 				
+ 				*zbuf = z;
+-				pix = skintable[fv->v[3]>>16][fv->v[2]>>16];
++				pix = SKIN (fv->v[2], fv->v[3]);
+ 				pix = ((byte *)acolormap)[pix + (fv->v[4] & 0xFF00) ];
+ 				d_viewbuffer[d_scantable[fv->v[1]] + fv->v[0]] = pix;
+ 			}
+@@ -175,6 +180,14 @@ void D_PolysetDrawFinalVerts (finalvert_t *fv, int numverts)
+ }
+ 
+ 
++// does a triangle with these lines touch this core's strip?
++static inline qboolean D_PolysetInStrip (int v0, int v1, int v2)
++{
++	return (v0 >= strip_top || v1 >= strip_top || v2 >= strip_top)
++		&& (v0 < strip_bottom || v1 < strip_bottom || v2 < strip_bottom);
++}
++
++
+ /*
+ ================
+ D_DrawSubdiv
+@@ -205,6 +218,9 @@ void D_DrawSubdiv (void)
+ 			continue;
+ 		}
+ 
++		if (!D_PolysetInStrip (index0->v[1], index1->v[1], index2->v[1]))
++			continue;
++
+ 		d_pcolormap = &((byte *)acolormap)[index0->v[4] & 0xFF00];
+ 
+ 		if (ptri[i].facesfront)
+@@ -213,24 +229,17 @@ void D_DrawSubdiv (void)
+ 		}
+ 		else
+ 		{
+-			int		s0, s1, s2;
+-
+-			s0 = index0->v[2];
+-			s1 = index1->v[2];
+-			s2 = index2->v[2];
++			// (copies: the other cores read them too)
++			finalvert_t		v0 = *index0, v1 = *index1, v2 = *index2;
+ 
+-			if (index0->flags & ALIAS_ONSEAM)
+-				index0->v[2] += r_affinetridesc.seamfixupX16;
+-			if (index1->flags & ALIAS_ONSEAM)
+-				index1->v[2] += r_affinetridesc.seamfixupX16;
+-			if (index2->flags & ALIAS_ONSEAM)
+-				index2->v[2] += r_affinetridesc.seamfixupX16;
++			if (v0.flags & ALIAS_ONSEAM)
++				v0.v[2] += r_affinetridesc.seamfixupX16;
++			if (v1.flags & ALIAS_ONSEAM)
++				v1.v[2] += r_affinetridesc.seamfixupX16;
++			if (v2.flags & ALIAS_ONSEAM)
++				v2.v[2] += r_affinetridesc.seamfixupX16;
+ 
+-			D_PolysetRecursiveTriangle(index0->v, index1->v, index2->v);
+-
+-			index0->v[2] = s0;
+-			index1->v[2] = s1;
+-			index2->v[2] = s2;
++			D_PolysetRecursiveTriangle(v0.v, v1.v, v2.v);
+ 		}
+ 	}
+ }
+@@ -262,7 +271,7 @@ void D_DrawNonSubdiv (void)
+ 				(index0->v[0]-index2->v[0]) -
+ 				(index0->v[0]-index1->v[0])*(index0->v[1]-index2->v[1]);
+ 
+-		if (d_xdenom >= 0)
++		if (d_xdenom >= 0 || !D_PolysetInStrip (index0->v[1], index1->v[1], index2->v[1]))
+ 		{
+ 			continue;
+ 		}
+@@ -369,6 +378,9 @@ split:
+ 		goto nodraw;
+ 
+ 
++	if (new[1] < strip_top || new[1] >= strip_bottom)
++		goto nodraw;
++
+ 	z = new[5]>>16;
+ 	zbuf = zspantable[new[1]] + new[0];
+ 	if (z >= *zbuf)
+@@ -376,7 +388,7 @@ split:
+ 		int		pix;
+ 		
+ 		*zbuf = z;
+-		pix = d_pcolormap[skintable[new[3]>>16][new[2]>>16]];
++		pix = d_pcolormap[SKIN (new[2], new[3])];
+ 		d_viewbuffer[d_scantable[new[1]] + new[0]] = pix;
+ 	}
+ 
+@@ -389,28 +401,6 @@ nodraw:
+ #endif	// !id386
+ 
+ 
+-/*
+-================
+-D_PolysetUpdateTables
+-================
+-*/
+-void D_PolysetUpdateTables (void)
+-{
+-	int		i;
+-	byte	*s;
+-	
+-	if (r_affinetridesc.skinwidth != skinwidth ||
+-		r_affinetridesc.pskin != skinstart)
+-	{
+-		skinwidth = r_affinetridesc.skinwidth;
+-		skinstart = r_affinetridesc.pskin;
+-		s = skinstart;
+-		for (i=0 ; i<MAX_LBM_HEIGHT ; i++, s+=skinwidth)
+-			skintable[i] = s;
+-	}
+-}
+-
+-
+ #if	!id386
+ 
+ /*
+@@ -620,23 +610,33 @@ void D_PolysetDrawSpans8 (spanpackage_t *pspanpackage)
+ 	int		llight;
+ 	int		lzi;
+ 	short	*lpz;
+-
+-	do
++	// (what is PER_CORE is a little further away)
++	int			line = a_firstline + (pspanpackage - a_spans);
++	int			aspancount = d_aspancount, error = errorterm;
++	const int	up = erroradjustup, down = erroradjustdown;
++	const int	extrastep = d_countextrastep, basestep = ubasestep;
++	const int	zistepx = r_zistepx, lstepx = r_lstepx, ststepx = a_ststepxwhole;
++	const int	sstepx = a_sstepxfrac, tstepx = a_tstepxfrac;
++	const int	skinwidth = r_affinetridesc.skinwidth;
++	const int	top = strip_top, bottom = strip_bottom;
++	const byte	*colormap = acolormap;
++
++	for ( ; pspanpackage->count != -999999 && line < bottom ; pspanpackage++, line++)
+ 	{
+-		lcount = d_aspancount - pspanpackage->count;
++		lcount = aspancount - pspanpackage->count;
+ 
+-		errorterm += erroradjustup;
+-		if (errorterm >= 0)
++		error += up;
++		if (error >= 0)
+ 		{
+-			d_aspancount += d_countextrastep;
+-			errorterm -= erroradjustdown;
++			aspancount += extrastep;
++			error -= down;
+ 		}
+ 		else
+ 		{
+-			d_aspancount += ubasestep;
++			aspancount += basestep;
+ 		}
+ 
+-		if (lcount)
++		if (lcount && line >= top)
+ 		{
+ 			lpdest = pspanpackage->pdest;
+ 			lptex = pspanpackage->ptex;
+@@ -650,29 +650,27 @@ void D_PolysetDrawSpans8 (spanpackage_t *pspanpackage)
+ 			{
+ 				if ((lzi >> 16) >= *lpz)
+ 				{
+-					*lpdest = ((byte *)acolormap)[*lptex + (llight & 0xFF00)];
++					*lpdest = colormap[*lptex + (llight & 0xFF00)];
+ // gel mapping					*lpdest = gelmap[*lpdest];
+ 					*lpz = lzi >> 16;
+ 				}
+ 				lpdest++;
+-				lzi += r_zistepx;
++				lzi += zistepx;
+ 				lpz++;
+-				llight += r_lstepx;
+-				lptex += a_ststepxwhole;
+-				lsfrac += a_sstepxfrac;
++				llight += lstepx;
++				lptex += ststepx;
++				lsfrac += sstepx;
+ 				lptex += lsfrac >> 16;
+ 				lsfrac &= 0xFFFF;
+-				ltfrac += a_tstepxfrac;
++				ltfrac += tstepx;
+ 				if (ltfrac & 0x10000)
+ 				{
+-					lptex += r_affinetridesc.skinwidth;
++					lptex += skinwidth;
+ 					ltfrac &= 0xFFFF;
+ 				}
+ 			} while (--lcount);
+ 		}
+-
+-		pspanpackage++;
+-	} while (pspanpackage->count != -999999);
++	}
+ }
+ #endif	// !id386
+ 
+@@ -725,11 +723,11 @@ void D_RasterizeAliasPolySmooth (void)
+ 	int				*plefttop, *prighttop, *pleftbottom, *prightbottom;
+ 	int				working_lstepx, originalcount;
+ 
+-	plefttop = pedgetable->pleftedgevert0;
+-	prighttop = pedgetable->prightedgevert0;
++	plefttop = r_p[pedgetable->leftedgevert0];
++	prighttop = r_p[pedgetable->rightedgevert0];
+ 
+-	pleftbottom = pedgetable->pleftedgevert1;
+-	prightbottom = pedgetable->prightedgevert1;
++	pleftbottom = r_p[pedgetable->leftedgevert1];
++	prightbottom = r_p[pedgetable->rightedgevert1];
+ 
+ 	initialleftheight = pleftbottom[1] - plefttop[1];
+ 	initialrightheight = prightbottom[1] - prighttop[1];
+@@ -750,6 +748,7 @@ void D_RasterizeAliasPolySmooth (void)
+ 	d_pedgespanpackage = a_spans;
+ 
+ 	ystart = plefttop[1];
++	a_firstline = ystart;
+ 	d_aspancount = plefttop[0] - prighttop[0];
+ 
+ 	d_ptex = (byte *)r_affinetridesc.pskin + (plefttop[2] >> 16) +
+@@ -848,7 +847,7 @@ void D_RasterizeAliasPolySmooth (void)
+ 		int		height;
+ 
+ 		plefttop = pleftbottom;
+-		pleftbottom = pedgetable->pleftedgevert2;
++		pleftbottom = r_p[pedgetable->leftedgevert2];
+ 
+ 		height = pleftbottom[1] - plefttop[1];
+ 
+@@ -958,7 +957,7 @@ void D_RasterizeAliasPolySmooth (void)
+ 		d_aspancount = prightbottom[0] - prighttop[0];
+ 
+ 		prighttop = prightbottom;
+-		prightbottom = pedgetable->prightedgevert2;
++		prightbottom = r_p[pedgetable->rightedgevert2];
+ 
+ 		height = prightbottom[1] - prighttop[1];
+ 
+diff --git a/d_scan.c b/d_scan.c
+--- a/d_scan.c
++++ b/d_scan.c
+@@ -25,10 +25,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "r_local.h"
+ #include "d_local.h"
+ 
+-unsigned char	*r_turb_pbase, *r_turb_pdest;
+-fixed16_t		r_turb_s, r_turb_t, r_turb_sstep, r_turb_tstep;
+-int				*r_turb_turb;
+-int				r_turb_spancount;
++PER_CORE unsigned char	*r_turb_pbase, *r_turb_pdest;
++PER_CORE fixed16_t		r_turb_s, r_turb_t, r_turb_sstep, r_turb_tstep;
++PER_CORE int				*r_turb_turb;
++PER_CORE int				r_turb_spancount;
+ 
+ void D_DrawTurbulent8Span (void);
+ 
+@@ -41,17 +41,32 @@ D_WarpScreen
+ // the sine warp, to keep the edges from wrapping
+ =============
+ */
++// RQUAKE hub: the waves were 3 pixels high and 128 long on any screen, made
++// for 320x200; now they are that many 320ths of the width
++static int	warp_turb[MAXWIDTH > MAXHEIGHT ? MAXWIDTH : MAXHEIGHT];
++static byte	*warp_rows[MAXHEIGHT + AMP2*2*(MAXWIDTH/320 + 1)];
++static int	warp_columns[MAXWIDTH + AMP2*2*(MAXWIDTH/320 + 1)];
++
++static void D_WarpLines (int from, int to)
++{
++	int			u, v;
++	const int	width = scr_vrect.width, *turb = warp_turb;
++
++	for (v=from ; v<to ; v++)
++	{
++		byte	*dest = vid.buffer + (scr_vrect.y + v) * vid.rowbytes + scr_vrect.x;
++		int		*col = &warp_columns[turb[v]];
++		byte	**row = &warp_rows[v];
++
++		for (u=0 ; u<width ; u++)
++			dest[u] = row[turb[u]][col[u]];
++	}
++}
++
+ void D_WarpScreen (void)
+ {
+ 	int		w, h, u, v, amp;
+-	byte	*dest, **row;
+-	int		*col;
+ 	float	scale, phase;
+-	// RQUAKE hub: the waves were 3 pixels high and 128 long on any screen, made
+-	// for 320x200; now they are that many 320ths of the width
+-	static int	turb[MAXWIDTH > MAXHEIGHT ? MAXWIDTH : MAXHEIGHT];
+-	static byte	*rowptr[MAXHEIGHT + AMP2*2*(MAXWIDTH/320 + 1)];
+-	static int	column[MAXWIDTH + AMP2*2*(MAXWIDTH/320 + 1)];
+ 
+ 	w = r_refdef.vrect.width;
+ 	h = r_refdef.vrect.height;
+@@ -61,26 +76,17 @@ void D_WarpScreen (void)
+ 	amp = (int)(AMP2 * 2 * scale);
+ 
+ 	for (v=0 ; v<scr_vrect.height+amp ; v++)
+-		rowptr[v] = d_viewbuffer + screenwidth *
++		warp_rows[v] = d_viewbuffer + screenwidth *
+ 				(r_refdef.vrect.y + v * h / (scr_vrect.height + amp));
+ 
+ 	for (u=0 ; u<scr_vrect.width+amp ; u++)
+-		column[u] = r_refdef.vrect.x + u * w / (scr_vrect.width + amp);
++		warp_columns[u] = r_refdef.vrect.x + u * w / (scr_vrect.width + amp);
+ 
+ 	phase = (int)(cl.time*SPEED*scale) % (int)(CYCLE*scale);
+ 	for (u=0 ; u<scr_vrect.width || u<scr_vrect.height ; u++)
+-		turb[u] = (int)(AMP2 * scale * (1 + sin ((u + phase) * (2*M_PI) / (CYCLE*scale))));
+-
+-	dest = vid.buffer + scr_vrect.y * vid.rowbytes + scr_vrect.x;
+-
+-	for (v=0 ; v<scr_vrect.height ; v++, dest += vid.rowbytes)
+-	{
+-		col = &column[turb[v]];
+-		row = &rowptr[v];
++		warp_turb[u] = (int)(AMP2 * scale * (1 + sin ((u + phase) * (2*M_PI) / (CYCLE*scale))));
+ 
+-		for (u=0 ; u<scr_vrect.width ; u++)
+-			dest[u] = row[turb[u]][col[u]];
+-	}
++	R_WarpLines (D_WarpLines, scr_vrect.height);
+ }
+ 
+ 
+@@ -93,16 +99,26 @@ D_DrawTurbulent8Span
+ */
+ void D_DrawTurbulent8Span (void)
+ {
+-	int		sturb, tturb;
++	int					sturb, tturb, count = r_turb_spancount;
++	fixed16_t			s = r_turb_s, t = r_turb_t;		// (RQUAKE hub: local, as in D_DrawSpans8)
++	const fixed16_t		sstep = r_turb_sstep, tstep = r_turb_tstep;
++	const int			*turb = r_turb_turb;
++	const unsigned char	*pbase = r_turb_pbase;
++	unsigned char		*pdest = r_turb_pdest;
+ 
+ 	do
+ 	{
+-		sturb = ((r_turb_s + r_turb_turb[(r_turb_t>>16)&(CYCLE-1)])>>16)&63;
+-		tturb = ((r_turb_t + r_turb_turb[(r_turb_s>>16)&(CYCLE-1)])>>16)&63;
+-		*r_turb_pdest++ = *(r_turb_pbase + (tturb<<6) + sturb);
+-		r_turb_s += r_turb_sstep;
+-		r_turb_t += r_turb_tstep;
+-	} while (--r_turb_spancount > 0);
++		sturb = ((s + turb[(t>>16)&(CYCLE-1)])>>16)&63;
++		tturb = ((t + turb[(s>>16)&(CYCLE-1)])>>16)&63;
++		*pdest++ = *(pbase + (tturb<<6) + sturb);
++		s += sstep;
++		t += tstep;
++	} while (--count > 0);
++
++	r_turb_s = s;
++	r_turb_t = t;
++	r_turb_pdest = pdest;
++	r_turb_spancount = 0;
+ }
+ 
+ #endif	// !id386
+@@ -246,134 +262,115 @@ void Turbulent8 (espan_t *pspan)
+ /*
+ =============
+ D_DrawSpans8
++
++RQUAKE hub: the same, to the pixel. But what doesn't change in a span is in local variables: a
++pixel is a byte, which for the compiler could be part of anything, so it read the texture's
++width again after each one.
+ =============
+ */
+ void D_DrawSpans8 (espan_t *pspan)
+ {
+-	int				count, spancount;
+-	unsigned char	*pbase, *pdest;
+-	fixed16_t		s, t, snext, tnext, sstep, tstep;
+-	float			sdivz, tdivz, zi, z, du, dv, spancountminus1;
+-	float			sdivz8stepu, tdivz8stepu, zi8stepu;
+-
+-	sstep = 0;	// keep compiler happy
+-	tstep = 0;	// ditto
+-
+-	pbase = (unsigned char *)cacheblock;
+-
+-	sdivz8stepu = d_sdivzstepu * 8;
+-	tdivz8stepu = d_tdivzstepu * 8;
+-	zi8stepu = d_zistepu * 8;
++	int					count, spancount;
++	unsigned char		*pdest;
++	fixed16_t			s, t, snext, tnext, sstep, tstep;
++	float				sdivz, tdivz, zi, z, du, dv, spancountminus1;
++	const unsigned char	*const pbase = (unsigned char *)cacheblock;
++	const int			width = cachewidth;
++	const float			sdivzstepu = d_sdivzstepu, tdivzstepu = d_tdivzstepu, zistepu = d_zistepu;
++	const float			sdivzstepv = d_sdivzstepv, tdivzstepv = d_tdivzstepv, zistepv = d_zistepv;
++	const float			sdivzorigin = d_sdivzorigin, tdivzorigin = d_tdivzorigin, ziorigin = d_ziorigin;
++	const float			sdivz8stepu = sdivzstepu * 8, tdivz8stepu = tdivzstepu * 8, zi8stepu = zistepu * 8;
++	const fixed16_t		sadj = sadjust, tadj = tadjust, exts = bbextents, extt = bbextentt;
++
++#define CLAMP(v, low, high)	((v) > (high) ? (high) : (v) < (low) ? (low) : (v))
++#define TEXEL	pbase[(s >> 16) + (t >> 16) * width]
+ 
+ 	do
+ 	{
+-		pdest = (unsigned char *)((byte *)d_viewbuffer +
+-				(screenwidth * pspan->v) + pspan->u);
+-
++		pdest = (unsigned char *)d_viewbuffer + screenwidth * pspan->v + pspan->u;
+ 		count = pspan->count;
+ 
+ 	// calculate the initial s/z, t/z, 1/z, s, and t and clamp
+ 		du = (float)pspan->u;
+ 		dv = (float)pspan->v;
+ 
+-		sdivz = d_sdivzorigin + dv*d_sdivzstepv + du*d_sdivzstepu;
+-		tdivz = d_tdivzorigin + dv*d_tdivzstepv + du*d_tdivzstepu;
+-		zi = d_ziorigin + dv*d_zistepv + du*d_zistepu;
++		sdivz = sdivzorigin + dv*sdivzstepv + du*sdivzstepu;
++		tdivz = tdivzorigin + dv*tdivzstepv + du*tdivzstepu;
++		zi = ziorigin + dv*zistepv + du*zistepu;
+ 		z = (float)0x10000 / zi;	// prescale to 16.16 fixed-point
+ 
+-		s = (int)(sdivz * z) + sadjust;
+-		if (s > bbextents)
+-			s = bbextents;
+-		else if (s < 0)
+-			s = 0;
+-
+-		t = (int)(tdivz * z) + tadjust;
+-		if (t > bbextentt)
+-			t = bbextentt;
+-		else if (t < 0)
+-			t = 0;
++		s = (int)(sdivz * z) + sadj;
++		s = CLAMP (s, 0, exts);
++		t = (int)(tdivz * z) + tadj;
++		t = CLAMP (t, 0, extt);
+ 
+-		do
++	// eight at a time, s and t exact at both ends. (At the far end 8 at least:
++	// prevent round-off error on <0 steps from causing overstepping & running
++	// off the edge of the texture)
++		while (count > 8)
+ 		{
+-		// calculate s and t at the far end of the span
+-			if (count >= 8)
+-				spancount = 8;
+-			else
+-				spancount = count;
++			sdivz += sdivz8stepu;
++			tdivz += tdivz8stepu;
++			zi += zi8stepu;
++			z = (float)0x10000 / zi;
++
++			snext = (int)(sdivz * z) + sadj;
++			snext = CLAMP (snext, 8, exts);
++			tnext = (int)(tdivz * z) + tadj;
++			tnext = CLAMP (tnext, 8, extt);
++
++			sstep = (snext - s) >> 3;
++			tstep = (tnext - t) >> 3;
++
++			pdest[0] = TEXEL; s += sstep; t += tstep;
++			pdest[1] = TEXEL; s += sstep; t += tstep;
++			pdest[2] = TEXEL; s += sstep; t += tstep;
++			pdest[3] = TEXEL; s += sstep; t += tstep;
++			pdest[4] = TEXEL; s += sstep; t += tstep;
++			pdest[5] = TEXEL; s += sstep; t += tstep;
++			pdest[6] = TEXEL; s += sstep; t += tstep;
++			pdest[7] = TEXEL;
++			pdest += 8;
++			count -= 8;
+ 
+-			count -= spancount;
+-
+-			if (count)
+-			{
+-			// calculate s/z, t/z, zi->fixed s and t at far end of span,
+-			// calculate s and t steps across span by shifting
+-				sdivz += sdivz8stepu;
+-				tdivz += tdivz8stepu;
+-				zi += zi8stepu;
+-				z = (float)0x10000 / zi;	// prescale to 16.16 fixed-point
+-
+-				snext = (int)(sdivz * z) + sadjust;
+-				if (snext > bbextents)
+-					snext = bbextents;
+-				else if (snext < 8)
+-					snext = 8;	// prevent round-off error on <0 steps from
+-								//  from causing overstepping & running off the
+-								//  edge of the texture
+-
+-				tnext = (int)(tdivz * z) + tadjust;
+-				if (tnext > bbextentt)
+-					tnext = bbextentt;
+-				else if (tnext < 8)
+-					tnext = 8;	// guard against round-off error on <0 steps
++			s = snext;
++			t = tnext;
++		}
+ 
+-				sstep = (snext - s) >> 3;
+-				tstep = (tnext - t) >> 3;
+-			}
+-			else
+-			{
+-			// calculate s/z, t/z, zi->fixed s and t at last pixel in span (so
+-			// can't step off polygon), clamp, calculate s and t steps across
+-			// span by division, biasing steps low so we don't run off the
+-			// texture
+-				spancountminus1 = (float)(spancount - 1);
+-				sdivz += d_sdivzstepu * spancountminus1;
+-				tdivz += d_tdivzstepu * spancountminus1;
+-				zi += d_zistepu * spancountminus1;
+-				z = (float)0x10000 / zi;	// prescale to 16.16 fixed-point
+-				snext = (int)(sdivz * z) + sadjust;
+-				if (snext > bbextents)
+-					snext = bbextents;
+-				else if (snext < 8)
+-					snext = 8;	// prevent round-off error on <0 steps from
+-								//  from causing overstepping & running off the
+-								//  edge of the texture
++	// calculate s/z, t/z, zi->fixed s and t at last pixel in span (so
++	// can't step off polygon), clamp, calculate s and t steps across
++	// span by division, biasing steps low so we don't run off the
++	// texture
++		spancount = count;
++		if (spancount > 1)
++		{
++			spancountminus1 = (float)(spancount - 1);
++			sdivz += sdivzstepu * spancountminus1;
++			tdivz += tdivzstepu * spancountminus1;
++			zi += zistepu * spancountminus1;
++			z = (float)0x10000 / zi;
+ 
+-				tnext = (int)(tdivz * z) + tadjust;
+-				if (tnext > bbextentt)
+-					tnext = bbextentt;
+-				else if (tnext < 8)
+-					tnext = 8;	// guard against round-off error on <0 steps
++			snext = (int)(sdivz * z) + sadj;
++			snext = CLAMP (snext, 8, exts);
++			tnext = (int)(tdivz * z) + tadj;
++			tnext = CLAMP (tnext, 8, extt);
+ 
+-				if (spancount > 1)
+-				{
+-					sstep = (snext - s) / (spancount - 1);
+-					tstep = (tnext - t) / (spancount - 1);
+-				}
+-			}
++			sstep = (snext - s) / (spancount - 1);
++			tstep = (tnext - t) / (spancount - 1);
+ 
+ 			do
+ 			{
+-				*pdest++ = *(pbase + (s >> 16) + (t >> 16) * cachewidth);
++				*pdest++ = TEXEL;
+ 				s += sstep;
+ 				t += tstep;
+ 			} while (--spancount > 0);
+-
+-			s = snext;
+-			t = tnext;
+-
+-		} while (count > 0);
++		}
++		else if (spancount == 1)
++			*pdest = TEXEL;
+ 
+ 	} while ((pspan = pspan->pnext) != NULL);
++#undef CLAMP
++#undef TEXEL
+ }
+ 
+ #endif
+@@ -384,20 +381,27 @@ void D_DrawSpans8 (espan_t *pspan)
+ /*
+ =============
+ D_DrawZSpans
++
++RQUAKE hub: eight at a time
+ =============
+ */
++typedef int		int4_t __attribute__ ((vector_size (16)));
++typedef short	short8_t __attribute__ ((vector_size (16)));
++typedef unsigned	uint4_t __attribute__ ((vector_size (16)));
++
+ void D_DrawZSpans (espan_t *pspan)
+ {
+-	int				count, doublecount, izistep;
+-	int				izi;
+-	short			*pdest;
+-	unsigned		ltemp;
+-	double			zi;
+-	float			du, dv;
++	int			count;
++	unsigned	izi, izistep;
++	short		*pdest;
++	double		zi;
++	float		du, dv;
++	uint4_t		lo, hi, step8;
+ 
+ // FIXME: check for clamping/range problems
+ // we count on FP exceptions being turned off to avoid range problems
+ 	izistep = (int)(d_zistepu * 0x8000 * 0x10000);
++	step8 = (uint4_t){ izistep, izistep, izistep, izistep } * 8;
+ 
+ 	do
+ 	{
+@@ -413,28 +417,29 @@ void D_DrawZSpans (espan_t *pspan)
+ 	// we count on FP exceptions being turned off to avoid range problems
+ 		izi = (int)(zi * 0x8000 * 0x10000);
+ 
+-		if ((long)pdest & 0x02)
+-		{
+-			*pdest++ = (short)(izi >> 16);
+-			izi += izistep;
+-			count--;
+-		}
+-
+-		if ((doublecount = count >> 1) > 0)
++		if (count >= 8)
+ 		{
++			lo = (uint4_t){ izi, izi + izistep, izi + izistep * 2, izi + izistep * 3 };
++			hi = lo + (uint4_t){ izistep, izistep, izistep, izistep } * 4;
+ 			do
+ 			{
+-				ltemp = izi >> 16;
+-				izi += izistep;
+-				ltemp |= izi & 0xFFFF0000;
+-				izi += izistep;
+-				*(int *)pdest = ltemp;
+-				pdest += 2;
+-			} while (--doublecount > 0);
++				// the upper half of each
++				const short8_t	z = __builtin_shuffle ((short8_t)lo, (short8_t)hi,
++											(short8_t){ 1, 3, 5, 7, 9, 11, 13, 15 });
++
++				memcpy (pdest, &z, sizeof(z));
++				lo += step8;
++				hi += step8;
++				pdest += 8;
++				count -= 8;
++			} while (count >= 8);
++			izi = lo[0];
++		}
++		for ( ; count > 0 ; count--)
++		{
++			*pdest++ = (short)((int)izi >> 16);
++			izi += izistep;
+ 		}
+-
+-		if (count & 1)
+-			*pdest = (short)(izi >> 16);
+ 
+ 	} while ((pspan = pspan->pnext) != NULL);
+ }
+diff --git a/d_sky.c b/d_sky.c
+--- a/d_sky.c
++++ b/d_sky.c
+@@ -46,9 +46,10 @@ void D_Sky_uv_To_st (int u, int v, fixed16_t *s, fixed16_t *t)
+ 	wu = 8192.0 * (float)(u-((int)vid.width>>1)) / temp;
+ 	wv = 8192.0 * (float)(((int)vid.height>>1)-v) / temp;
+ 
+-	end[0] = 4096*vpn[0] + wu*vright[0] + wv*vup[0];
+-	end[1] = 4096*vpn[1] + wu*vright[1] + wv*vup[1];
+-	end[2] = 4096*vpn[2] + wu*vright[2] + wv*vup[2];
++	// RQUAKE hub: base_... are the same, but for when a brush model is prepared meanwhile
++	end[0] = 4096*base_vpn[0] + wu*base_vright[0] + wv*base_vup[0];
++	end[1] = 4096*base_vpn[1] + wu*base_vright[1] + wv*base_vup[1];
++	end[2] = 4096*base_vpn[2] + wu*base_vright[2] + wv*base_vup[2];
+ 	end[2] *= 3;
+ 	VectorNormalize (end);
+ 
+@@ -69,6 +70,7 @@ void D_DrawSkyScans8 (espan_t *pspan)
+ 	unsigned char	*pdest;
+ 	fixed16_t		s, t, snext, tnext, sstep, tstep;
+ 	int				spancountminus1;
++	const byte		*skysource = r_skysource;
+ 
+ 	sstep = 0;	// keep compiler happy
+ 	tstep = 0;	// ditto
+@@ -123,7 +125,7 @@ void D_DrawSkyScans8 (espan_t *pspan)
+ 
+ 			do
+ 			{
+-				*pdest++ = r_skysource[((t & R_SKY_TMASK) >> 8) +
++				*pdest++ = skysource[((t & R_SKY_TMASK) >> 8) +
+ 						((s & R_SKY_SMASK) >> 16)];
+ 				s += sstep;
+ 				t += tstep;
+diff --git a/d_sprite.c b/d_sprite.c
+--- a/d_sprite.c
++++ b/d_sprite.c
+@@ -34,7 +34,7 @@ static sspan_t	*sprite_spans;
+ D_SpriteDrawSpans
+ =====================
+ */
+-void D_SpriteDrawSpans (sspan_t *pspan)
++void D_SpriteDrawSpans (sspan_t *pspan, int numspans)
+ {
+ 	int			count, spancount, izistep;
+ 	int			izi;
+@@ -57,15 +57,18 @@ void D_SpriteDrawSpans (sspan_t *pspan)
+ // we count on FP exceptions being turned off to avoid range problems
+ 	izistep = (int)(d_zistepu * 0x8000 * 0x10000);
+ 
+-	do
++	for ( ; numspans ; numspans--, pspan++)
+ 	{
++		if (pspan->v < strip_top || pspan->v >= strip_bottom)
++			continue;	// RQUAKE hub: another core's
++
+ 		pdest = (byte *)d_viewbuffer + (screenwidth * pspan->v) + pspan->u;
+ 		pz = d_pzbuffer + (d_zwidth * pspan->v) + pspan->u;
+ 
+ 		count = pspan->count;
+ 
+ 		if (count <= 0)
+-			goto NextSpan;
++			continue;
+ 
+ 	// calculate the initial s/z, t/z, 1/z, s, and t and clamp
+ 		du = (float)pspan->u;
+@@ -182,10 +185,7 @@ void D_SpriteDrawSpans (sspan_t *pspan)
+ 
+ 		} while (count > 0);
+ 
+-NextSpan:
+-		pspan++;
+-
+-	} while (pspan->count != DS_SPAN_LIST_END);
++	}
+ }
+ 
+ #endif
+@@ -437,6 +437,8 @@ void D_DrawSprite (void)
+ 	D_SpriteCalculateGradients ();
+ 	D_SpriteScanLeftEdge ();
+ 	D_SpriteScanRightEdge ();
+-	D_SpriteDrawSpans (sprite_spans);
++	for (i=0 ; spans[i].count != DS_SPAN_LIST_END ; i++)
++		;
++	R_QueueSprite (spans, i);
+ }
+ 
+diff --git a/d_surf.c b/d_surf.c
+--- a/d_surf.c
++++ b/d_surf.c
+@@ -122,6 +122,22 @@ void D_FlushCaches (void)
+ 	sc_base->size = sc_size;
+ }
+ 
++/*
++=================
++D_SCEvict
++
++RQUAKE hub: its place is needed. Not before it is drawn, if it is queued
++=================
++*/
++static void D_SCEvict (surfcache_t *c)
++{
++	if (!c->owner)
++		return;
++	if (c->batch == r_batch)
++		R_FinishDrawing ();
++	*c->owner = NULL;
++}
++
+ /*
+ =================
+ D_SCAlloc
+@@ -157,8 +173,7 @@ surfcache_t     *D_SCAlloc (int width, int size)
+ 		
+ // colect and free surfcache_t blocks until the rover block is large enough
+ 	new = sc_rover;
+-	if (sc_rover->owner)
+-		*sc_rover->owner = NULL;
++	D_SCEvict (sc_rover);
+ 	
+ 	while (new->size < size)
+ 	{
+@@ -166,9 +181,7 @@ surfcache_t     *D_SCAlloc (int width, int size)
+ 		sc_rover = sc_rover->next;
+ 		if (!sc_rover)
+ 			Sys_Error ("D_SCAlloc: hit the end of memory");
+-		if (sc_rover->owner)
+-			*sc_rover->owner = NULL;
+-			
++		D_SCEvict (sc_rover);
+ 		new->size += sc_rover->size;
+ 		new->next = sc_rover->next;
+ 	}
+@@ -285,7 +298,24 @@ surfcache_t *D_CacheSurface (msurface_t *surface, int miplevel)
+ 			&& cache->lightadj[1] == r_drawsurf.lightadj[1]
+ 			&& cache->lightadj[2] == r_drawsurf.lightadj[2]
+ 			&& cache->lightadj[3] == r_drawsurf.lightadj[3] )
++	{
++		cache->batch = r_batch;
+ 		return cache;
++	}
++
++// RQUAKE hub: it is queued already (ammo boxes share their surfaces). The same again: once
++// will do. Lit differently, in the same place: the first has to be drawn before
++	if (cache && cache->batch == r_batch)
++	{
++		if (surface->dlightframe == r_framecount && cache->dlight
++				&& cache->texture == r_drawsurf.texture
++				&& cache->lightadj[0] == r_drawsurf.lightadj[0]
++				&& cache->lightadj[1] == r_drawsurf.lightadj[1]
++				&& cache->lightadj[2] == r_drawsurf.lightadj[2]
++				&& cache->lightadj[3] == r_drawsurf.lightadj[3] )
++			return cache;
++		R_FinishDrawing ();
++	}
+ 
+ //
+ // determine shape of surface
+@@ -327,7 +357,8 @@ surfcache_t *D_CacheSurface (msurface_t *surface, int miplevel)
+ 	r_drawsurf.surf = surface;
+ 
+ 	c_surf++;
+-	R_DrawSurface ();
++	R_QueueSurface ();
++	cache->batch = r_batch;
+ 
+ 	return surface->cachespots[miplevel];
+ }
+diff --git a/d_vars.c b/d_vars.c
+--- a/d_vars.c
++++ b/d_vars.c
+@@ -33,14 +33,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ // FIXME: make into one big structure, like cl or sv
+ // FIXME: do separately for refresh engine and driver
+ 
+-float	d_sdivzstepu, d_tdivzstepu, d_zistepu;
+-float	d_sdivzstepv, d_tdivzstepv, d_zistepv;
+-float	d_sdivzorigin, d_tdivzorigin, d_ziorigin;
++PER_CORE float	d_sdivzstepu, d_tdivzstepu, d_zistepu;
++PER_CORE float	d_sdivzstepv, d_tdivzstepv, d_zistepv;
++PER_CORE float	d_sdivzorigin, d_tdivzorigin, d_ziorigin;
+ 
+-fixed16_t	sadjust, tadjust, bbextents, bbextentt;
++PER_CORE fixed16_t	sadjust, tadjust, bbextents, bbextentt;
+ 
+-pixel_t			*cacheblock;
+-int				cachewidth;
++PER_CORE pixel_t			*cacheblock;
++PER_CORE int				cachewidth;
+ pixel_t			*d_viewbuffer;
+ short			*d_pzbuffer;
+ unsigned int	d_zrowbytes;
+diff --git a/draw.c b/draw.c
+--- a/draw.c
++++ b/draw.c
+@@ -680,25 +680,34 @@ Draw_FadeScreen
+ */
+ void Draw_FadeScreen (void)
+ {
+-	int			x,y;
++	int			x, y;
+ 	byte		*pbuf;
++	const int	width = vid.width, height = vid.height;
++	uint64_t	eight, keep;
+ 
+ 	VID_UnlockBuffer ();
+ 	S_ExtraUpdate ();
+ 	VID_LockBuffer ();
+ 
+-	for (y=0 ; y<vid.height ; y++)
++	// RQUAKE hub: eight pixels at a time (at HD it took longer than all of the world).
++	// Of four pixels one stays: the first in even lines, the third in odd ones
++	for (y=0 ; y<height ; y++)
+ 	{
+-		int	t;
++		const int	t = (y & 1) << 1;
+ 
+ 		pbuf = (byte *)(vid.buffer + vid.rowbytes*y);
+-		t = (y & 1) << 1;
++		for (x=0 ; x<8 ; x++)
++			((byte *)&keep)[x] = (x & 3) == t ? 0xff : 0;
+ 
+-		for (x=0 ; x<vid.width ; x++)
++		for (x=0 ; x + 8 <= width ; x += 8)
+ 		{
++			memcpy (&eight, pbuf + x, 8);
++			eight &= keep;
++			memcpy (pbuf + x, &eight, 8);
++		}
++		for ( ; x<width ; x++)
+ 			if ((x & 3) != t)
+ 				pbuf[x] = 0;
+-		}
+ 	}
+ 
+ 	VID_UnlockBuffer ();
+diff --git a/model.c b/model.c
+--- a/model.c
++++ b/model.c
+@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ 
+ #include "quakedef.h"
+ #include "r_local.h"
++#include "d_local.h"
+ 
+ model_t	*loadmodel;
+ char	loadname[32];	// for hunk tags
+@@ -69,6 +70,10 @@ void *Mod_Extradata (model_t *mod)
+ 	if (r)
+ 		return r;
+ 
++#ifndef GLQUAKE
++	R_FinishDrawing ();	// RQUAKE hub: it may take the place of one that is queued
++#endif
++
+ 	Mod_LoadModel (mod, true);
+ 	
+ 	if (!mod->cache.data)
+diff --git a/platform/scale.c b/platform/scale.c
+--- a/platform/scale.c
++++ b/platform/scale.c
+@@ -852,3 +852,41 @@ void rs_expand(const rs_scaler *s, uint32_t *dst, size_t pitch, const uint8_t *s
+     else
+         run_bands(s, expand_band, &a);
+ }
++
++/* ---------------------------------------------------- other work for them */
++
++/* (Pi game hub: the game's drawing, r_jobs.c) */
++static void (*job_fn)(int who);
++
++static void job_band(const rs_scaler *s, int b, int nb, const blit_args *a)
++{
++    (void)s; (void)nb; (void)a;
++    job_fn(b);
++}
++
++int rs_job_threads(void)
++{
++    return P.helpers + 1;
++}
++
++void rs_job_start(void (*fn)(int who), int threads)
++{
++    pthread_mutex_lock(&P.m);
++    job_fn = fn;
++    P.fn = job_band;
++    P.s = NULL;
++    P.a = NULL;
++    P.nb = threads;
++    P.pending = threads - 1;
++    P.gen++;
++    pthread_cond_broadcast(&P.go);
++    pthread_mutex_unlock(&P.m);
++}
++
++void rs_job_finish(void)
++{
++    pthread_mutex_lock(&P.m);
++    while (P.pending > 0)
++        pthread_cond_wait(&P.done, &P.m);
++    pthread_mutex_unlock(&P.m);
++}
+diff --git a/platform/scale.h b/platform/scale.h
+--- a/platform/scale.h
++++ b/platform/scale.h
+@@ -143,4 +143,11 @@ void rs_blit32(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
+ void rs_expand(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
+                const uint8_t *src, const uint32_t pal[256]);
+ 
++/* The helper threads do something else for the caller, between frames: fn(1), fn(2)...
++ * on threads - 1 of them (at most rs_job_threads() - 1) until rs_job_finish, which waits
++ * for them. The caller can do its share, fn(0), before that. */
++int  rs_job_threads(void);
++void rs_job_start(void (*fn)(int who), int threads);
++void rs_job_finish(void);
++
+ #endif
+diff --git a/quakedef.h b/quakedef.h
+--- a/quakedef.h
++++ b/quakedef.h
+@@ -211,6 +211,8 @@ void	VID_UnlockBuffer (void);
+ // Use for multiplayer testing only - VERY dangerous!!!
+ // #define IDGODS
+ 
++#define PER_CORE	__thread	// RQUAKE hub: each core has its own (r_jobs.c)
++
+ #include "common.h"
+ #include "bspfile.h"
+ #include "vid.h"
+diff --git a/r_aclip.c b/r_aclip.c
+--- a/r_aclip.c
++++ b/r_aclip.c
+@@ -27,6 +27,7 @@ static finalvert_t		fv[2][8];
+ static auxvert_t		av[8];
+ 
+ void R_AliasProjectFinalVert (finalvert_t *fv, auxvert_t *av);
++void R_AliasAddClipped (finalvert_t *verts, int count, int facesfront);
+ void R_Alias_clip_top (finalvert_t *pfv0, finalvert_t *pfv1,
+ 	finalvert_t *out);
+ void R_Alias_clip_bottom (finalvert_t *pfv0, finalvert_t *pfv1,
+@@ -236,7 +237,6 @@ R_AliasClipTriangle
+ void R_AliasClipTriangle (mtriangle_t *ptri)
+ {
+ 	int				i, k, pingpong;
+-	mtriangle_t		mtri;
+ 	unsigned		clipflags;
+ 
+ // copy vertexes and fix seam texture coordinates
+@@ -334,17 +334,6 @@ void R_AliasClipTriangle (mtriangle_t *ptri)
+ 	}
+ 
+ // draw triangles
+-	mtri.facesfront = ptri->facesfront;
+-	r_affinetridesc.ptriangles = &mtri;
+-	r_affinetridesc.pfinalverts = fv[pingpong];
+-
+-// FIXME: do all at once as trifan?
+-	mtri.vertindex[0] = 0;
+-	for (i=1 ; i<k-1 ; i++)
+-	{
+-		mtri.vertindex[1] = i;
+-		mtri.vertindex[2] = i+1;
+-		D_PolysetDraw ();
+-	}
++	R_AliasAddClipped (fv[pingpong], k, ptri->facesfront);
+ }
+ 
+diff --git a/r_alias.c b/r_alias.c
+--- a/r_alias.c
++++ b/r_alias.c
+@@ -28,9 +28,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ 							//  need for inner-loop light clamping
+ 
+ mtriangle_t		*ptriangles;
+-affinetridesc_t	r_affinetridesc;
++PER_CORE affinetridesc_t	r_affinetridesc;
+ 
+-void *			acolormap;	// FIXME: should go away
++PER_CORE void *			acolormap;	// FIXME: should go away
+ 
+ trivertx_t		*r_apverts;
+ 
+@@ -258,6 +258,29 @@ void R_AliasTransformVector (vec3_t in, vec3_t out)
+ }
+ 
+ 
++// RQUAKE hub: the triangles that are left of a clipped model, and the corners clipping
++// made (up to 8 for each), after the model's own
++static mtriangle_t	*clipped_tris;
++static finalvert_t	*clipped_verts;
++static int			num_clipped_tris, num_clipped_verts, max_clipped_tris;
++
++void R_AliasAddClipped (finalvert_t *verts, int count, int facesfront)
++{
++	int			i;
++	mtriangle_t	*tri;
++
++	memcpy (clipped_verts + num_clipped_verts, verts, count * sizeof(*verts));
++	for (i=1 ; i<count-1 ; i++)
++	{
++		tri = &clipped_tris[num_clipped_tris++];
++		tri->facesfront = facesfront;
++		tri->vertindex[0] = num_clipped_verts;
++		tri->vertindex[1] = num_clipped_verts + i;
++		tri->vertindex[2] = num_clipped_verts + i + 1;
++	}
++	num_clipped_verts += count;
++}
++
+ /*
+ ================
+ R_AliasPreparePoints
+@@ -302,7 +325,17 @@ void R_AliasPreparePoints (void)
+ //
+ // clip and draw all triangles
+ //
+-	r_affinetridesc.numtriangles = 1;
++	if (max_clipped_tris < pmdl->numtris)
++	{
++		max_clipped_tris = pmdl->numtris;
++		clipped_tris = realloc (clipped_tris, max_clipped_tris * 6 * sizeof(*clipped_tris));
++		clipped_verts = realloc (clipped_verts, (MAXALIASVERTS + max_clipped_tris * 8) * sizeof(*clipped_verts));
++		if (!clipped_tris || !clipped_verts)
++			Sys_Error ("R_AliasPreparePoints: out of memory");
++	}
++	memcpy (clipped_verts, pfinalverts, r_anumverts * sizeof(*pfinalverts));
++	num_clipped_verts = r_anumverts;
++	num_clipped_tris = 0;
+ 
+ 	ptri = (mtriangle_t *)((byte *)paliashdr + paliashdr->triangles);
+ 	for (i=0 ; i<pmdl->numtris ; i++, ptri++)
+@@ -317,15 +350,15 @@ void R_AliasPreparePoints (void)
+ 		if ( ! ( (pfv[0]->flags | pfv[1]->flags | pfv[2]->flags) &
+ 			(ALIAS_XY_CLIP_MASK | ALIAS_Z_CLIP) ) )
+ 		{	// totally unclipped
+-			r_affinetridesc.pfinalverts = pfinalverts;
+-			r_affinetridesc.ptriangles = ptri;
+-			D_PolysetDraw ();
++			clipped_tris[num_clipped_tris++] = *ptri;
+ 		}
+ 		else		
+ 		{	// partially clipped
+ 			R_AliasClipTriangle (ptri);
+ 		}
+ 	}
++
++	R_QueueAlias (clipped_verts, num_clipped_verts, clipped_tris, num_clipped_tris, true);
+ }
+ 
+ 
+@@ -542,15 +575,8 @@ void R_AliasPrepareUnclippedPoints (void)
+ 
+ 	R_AliasTransformAndProjectFinalVerts (fv, pstverts);
+ 
+-	if (r_affinetridesc.drawtype)
+-		D_PolysetDrawFinalVerts (fv, r_anumverts);
+-
+-	r_affinetridesc.pfinalverts = pfinalverts;
+-	r_affinetridesc.ptriangles = (mtriangle_t *)
+-			((byte *)paliashdr + paliashdr->triangles);
+-	r_affinetridesc.numtriangles = pmdl->numtris;
+-
+-	D_PolysetDraw ();
++	R_QueueAlias (pfinalverts, r_anumverts, (mtriangle_t *)
++			((byte *)paliashdr + paliashdr->triangles), pmdl->numtris, false);
+ }
+ 
+ /*
+@@ -727,17 +753,6 @@ void R_AliasDrawModel (alight_t *plighting)
+ 	r_affinetridesc.drawtype = (currententity->trivial_accept == 3) &&
+ 			r_recursiveaffinetriangles;
+ 
+-	if (r_affinetridesc.drawtype)
+-	{
+-		D_PolysetUpdateTables ();		// FIXME: precalc...
+-	}
+-	else
+-	{
+-#if	id386
+-		D_Aff8Patch (currententity->colormap);
+-#endif
+-	}
+-
+ 	acolormap = currententity->colormap;
+ 
+ 	if (currententity != &cl.viewent)
+diff --git a/r_edge.c b/r_edge.c
+--- a/r_edge.c
++++ b/r_edge.c
+@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ 
+ #include "quakedef.h"
+ #include "r_local.h"
++#include "d_local.h"
++#include "slow_rquake.h"
+ 
+ #if 0
+ // FIXME
+@@ -663,7 +665,8 @@ Each surface has a linked list of its visible spans
+ void R_ScanEdges (void)
+ {
+ 	int		iv, bottom;
+-	byte	basespans[MAXSPANS*sizeof(espan_t)+CACHE_SIZE];
++	// RQUAKE hub: for a whole HD screen (it was drawn after every 3000)
++	static byte	basespans[MAXSPANS*sizeof(espan_t)+CACHE_SIZE];
+ 	espan_t	*basespan_p;
+ 	surf_t	*s;
+ 
+@@ -735,6 +738,7 @@ void R_ScanEdges (void)
+ 			else
+ 			{
+ 				D_DrawSurfaces ();
++				R_FinishDrawing ();
+ 			}
+ 
+ 		// clear the surface span pointers
+@@ -768,7 +772,11 @@ void R_ScanEdges (void)
+ 	if (r_drawculledpolys)
+ 		R_DrawCulledPolys ();
+ 	else
++	{
+ 		D_DrawSurfaces ();
++		Slow_Enter (SLOW_DRAWING);
++		R_StartDrawing ();	// (the other cores, while this one goes on)
++	}
+ }
+ 
+ 
+diff --git a/r_local.h b/r_local.h
+--- a/r_local.h
++++ b/r_local.h
+@@ -186,11 +186,11 @@ extern int		*pfrustum_indexes[4];
+ // !!! if this is changed, it must be changed in asm_draw.h too !!!
+ #define	NEAR_CLIP	0.01
+ 
+-extern int			ubasestep, errorterm, erroradjustup, erroradjustdown;
++extern PER_CORE int			ubasestep, errorterm, erroradjustup, erroradjustdown;
+ extern int			vstartscan;
+ 
+-extern fixed16_t	sadjust, tadjust;
+-extern fixed16_t	bbextents, bbextentt;
++extern PER_CORE fixed16_t	sadjust, tadjust;
++extern PER_CORE fixed16_t	bbextents, bbextentt;
+ 
+ #define MAXBVERTINDEXES	1000	// new clipped vertices when clipping bmodels
+ 								//  to the world BSP
+diff --git a/r_main.c b/r_main.c
+--- a/r_main.c
++++ b/r_main.c
+@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ 
+ #include "quakedef.h"
+ #include "r_local.h"
++#include "d_local.h"
++#include "slow_rquake.h"
+ 
+ //define	PASSAGES
+ 
+@@ -200,6 +202,7 @@ void R_Init (void)
+ 	Cvar_RegisterVariable (&r_ambient);
+ 	Cvar_RegisterVariable (&r_clearcolor);
+ 	Cvar_RegisterVariable (&r_waterwarp);
++	R_InitJobs ();
+ 	Cvar_RegisterVariable (&r_fullbright);
+ 	Cvar_RegisterVariable (&r_drawentities);
+ 	Cvar_RegisterVariable (&r_drawviewmodel);
+@@ -955,6 +958,7 @@ void R_RenderView_ (void)
+ 	static byte	warpbuffer[WARP_WIDTH * WARP_HEIGHT];
+ 
+ 	r_warpbuffer = warpbuffer;
++	Slow_Enter (SLOW_SEEING);
+ 
+ 	if (r_timegraph.value || r_speeds.value || r_dspeeds.value)
+ 		r_time1 = Sys_FloatTime ();
+@@ -994,6 +998,7 @@ SetVisibilityByPassages ();
+ 	
+ 	if (r_dspeeds.value)
+ 	{
++		R_FinishDrawing ();
+ 		se_time2 = Sys_FloatTime ();
+ 		de_time1 = se_time2;
+ 	}
+@@ -1002,6 +1007,7 @@ SetVisibilityByPassages ();
+ 
+ 	if (r_dspeeds.value)
+ 	{
++		R_FinishDrawing ();
+ 		de_time2 = Sys_FloatTime ();
+ 		dv_time1 = de_time2;
+ 	}
+@@ -1010,11 +1016,13 @@ SetVisibilityByPassages ();
+ 
+ 	if (r_dspeeds.value)
+ 	{
++		R_FinishDrawing ();
+ 		dv_time2 = Sys_FloatTime ();
+ 		dp_time1 = Sys_FloatTime ();
+ 	}
+ 
+ 	R_DrawParticles ();
++	R_FinishDrawing ();		// RQUAKE hub: all that was queued (r_jobs.c)
+ 
+ 	if (r_dspeeds.value)
+ 		dp_time2 = Sys_FloatTime ();
+@@ -1022,6 +1030,7 @@ SetVisibilityByPassages ();
+ 	if (r_dowarp)
+ 		D_WarpScreen ();
+ 
++	Slow_Enter (SLOW_2D);
+ 	V_SetContentsColor (r_viewleaf->contents);
+ 
+ 	if (r_timegraph.value)
+diff --git a/r_shared.h b/r_shared.h
+--- a/r_shared.h
++++ b/r_shared.h
+@@ -44,8 +44,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ 
+ extern void	R_DrawLine (polyvert_t *polyvert0, polyvert_t *polyvert1);
+ 
+-extern int		cachewidth;
+-extern pixel_t	*cacheblock;
++extern PER_CORE int		cachewidth;
++extern PER_CORE pixel_t	*cacheblock;
+ extern int		screenwidth;
+ 
+ extern	float	pixelAspect;
+@@ -66,7 +66,7 @@ extern	entity_t		*currententity;
+ #define	MINEDGES			NUMSTACKEDGES
+ #define NUMSTACKSURFACES	800
+ #define MINSURFACES			NUMSTACKSURFACES
+-#define	MAXSPANS			3000
++#define	MAXSPANS			65536
+ 
+ // !!! if this is changed, it must be changed in asm_draw.h too !!!
+ typedef struct espan_s
+@@ -127,7 +127,7 @@ extern void SetUpForLineScan(fixed8_t startvertu, fixed8_t startvertv,
+ extern int	r_skymade;
+ extern void R_MakeSky (void);
+ 
+-extern int	ubasestep, errorterm, erroradjustup, erroradjustdown;
++extern PER_CORE int	ubasestep, errorterm, erroradjustup, erroradjustdown;
+ 
+ // flags in finalvert_t.flags
+ #define ALIAS_LEFT_CLIP				0x0001
+diff --git a/r_surf.c b/r_surf.c
+--- a/r_surf.c
++++ b/r_surf.c
+@@ -22,20 +22,20 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "quakedef.h"
+ #include "r_local.h"
+ 
+-drawsurf_t	r_drawsurf;
+-
+-int				lightleft, sourcesstep, blocksize, sourcetstep;
+-int				lightdelta, lightdeltastep;
+-int				lightright, lightleftstep, lightrightstep, blockdivshift;
+-unsigned		blockdivmask;
+-void			*prowdestbase;
+-unsigned char	*pbasesource;
+-int				surfrowbytes;	// used by ASM files
+-unsigned		*r_lightptr;
+-int				r_stepback;
+-int				r_lightwidth;
+-int				r_numhblocks, r_numvblocks;
+-unsigned char	*r_source, *r_sourcemax;
++PER_CORE drawsurf_t	r_drawsurf;
++
++PER_CORE int				lightleft, sourcesstep, blocksize, sourcetstep;
++PER_CORE int				lightdelta, lightdeltastep;
++PER_CORE int				lightright, lightleftstep, lightrightstep, blockdivshift;
++PER_CORE unsigned		blockdivmask;
++PER_CORE void			*prowdestbase;
++PER_CORE unsigned char	*pbasesource;
++PER_CORE int				surfrowbytes;	// used by ASM files
++PER_CORE unsigned		*r_lightptr;
++PER_CORE int				r_stepback;
++PER_CORE int				r_lightwidth;
++PER_CORE int				r_numhblocks, r_numvblocks;
++PER_CORE unsigned char	*r_source, *r_sourcemax;
+ 
+ void R_DrawSurfaceBlock8_mip0 (void);
+ void R_DrawSurfaceBlock8_mip1 (void);
+@@ -51,7 +51,7 @@ static void	(*surfmiptable[4])(void) = {
+ 
+ 
+ 
+-unsigned		blocklights[18*18];
++PER_CORE unsigned		blocklights[18*18];
+ 
+ /*
+ ===============
+@@ -337,101 +337,75 @@ void R_DrawSurface (void)
+ 
+ /*
+ ================
+-R_DrawSurfaceBlock8_mip0
++R_LightBlock8
++
++RQUAKE hub: the four below were the same but for the size, and are made from this one. In
++local variables is what doesn't change (see D_DrawSpans8)
+ ================
+ */
+-void R_DrawSurfaceBlock8_mip0 (void)
++static inline __attribute__ ((always_inline)) void R_LightBlock8 (const int size, const int shift)
+ {
+-	int				v, i, b, lightstep, lighttemp, light;
+-	unsigned char	pix, *psource, *prowdest;
+-
+-	psource = pbasesource;
+-	prowdest = prowdestbase;
+-
+-	for (v=0 ; v<r_numvblocks ; v++)
++	int					v, i, b, lightstep, light;
++	unsigned			left, right, leftstep, rightstep;
++	unsigned char		pix, *psource = pbasesource, *prowdest = prowdestbase;
++	const unsigned		*lightptr = r_lightptr;
++	const unsigned char	*const colormap = (unsigned char *)vid.colormap;
++	const int			sourcestep = sourcetstep, rowbytes = surfrowbytes, numv = r_numvblocks;
++	const int			lightwidth = r_lightwidth, stepback = r_stepback;
++	unsigned char		*const sourcemax = r_sourcemax;
++
++	for (v=0 ; v<numv ; v++)
+ 	{
+-	// FIXME: make these locals?
+-	// FIXME: use delta rather than both right and left, like ASM?
+-		lightleft = r_lightptr[0];
+-		lightright = r_lightptr[1];
+-		r_lightptr += r_lightwidth;
+-		lightleftstep = (r_lightptr[0] - lightleft) >> 4;
+-		lightrightstep = (r_lightptr[1] - lightright) >> 4;
+-
+-		for (i=0 ; i<16 ; i++)
+-		{
+-			lighttemp = lightleft - lightright;
+-			lightstep = lighttemp >> 4;
++		left = lightptr[0];
++		right = lightptr[1];
++		lightptr += lightwidth;
++		leftstep = (int)(lightptr[0] - left) >> shift;
++		rightstep = (int)(lightptr[1] - right) >> shift;
+ 
+-			light = lightright;
++		for (i=0 ; i<size ; i++)
++		{
++			lightstep = (int)(left - right) >> shift;
++			light = right;
+ 
+-			for (b=15; b>=0; b--)
++			for (b=size-1; b>=0; b--)
+ 			{
+ 				pix = psource[b];
+-				prowdest[b] = ((unsigned char *)vid.colormap)
+-						[(light & 0xFF00) + pix];
++				prowdest[b] = colormap[(light & 0xFF00) + pix];
+ 				light += lightstep;
+ 			}
+-	
+-			psource += sourcetstep;
+-			lightright += lightrightstep;
+-			lightleft += lightleftstep;
+-			prowdest += surfrowbytes;
++
++			psource += sourcestep;
++			right += rightstep;
++			left += leftstep;
++			prowdest += rowbytes;
+ 		}
+ 
+-		if (psource >= r_sourcemax)
+-			psource -= r_stepback;
++		if (psource >= sourcemax)
++			psource -= stepback;
+ 	}
++	r_lightptr = (unsigned *)lightptr;
+ }
+ 
+ 
+ /*
+ ================
+-R_DrawSurfaceBlock8_mip1
++R_DrawSurfaceBlock8_mip0
+ ================
+ */
+-void R_DrawSurfaceBlock8_mip1 (void)
++void R_DrawSurfaceBlock8_mip0 (void)
+ {
+-	int				v, i, b, lightstep, lighttemp, light;
+-	unsigned char	pix, *psource, *prowdest;
+-
+-	psource = pbasesource;
+-	prowdest = prowdestbase;
+-
+-	for (v=0 ; v<r_numvblocks ; v++)
+-	{
+-	// FIXME: make these locals?
+-	// FIXME: use delta rather than both right and left, like ASM?
+-		lightleft = r_lightptr[0];
+-		lightright = r_lightptr[1];
+-		r_lightptr += r_lightwidth;
+-		lightleftstep = (r_lightptr[0] - lightleft) >> 3;
+-		lightrightstep = (r_lightptr[1] - lightright) >> 3;
+-
+-		for (i=0 ; i<8 ; i++)
+-		{
+-			lighttemp = lightleft - lightright;
+-			lightstep = lighttemp >> 3;
++	R_LightBlock8 (16, 4);
++}
+ 
+-			light = lightright;
+ 
+-			for (b=7; b>=0; b--)
+-			{
+-				pix = psource[b];
+-				prowdest[b] = ((unsigned char *)vid.colormap)
+-						[(light & 0xFF00) + pix];
+-				light += lightstep;
+-			}
+-	
+-			psource += sourcetstep;
+-			lightright += lightrightstep;
+-			lightleft += lightleftstep;
+-			prowdest += surfrowbytes;
+-		}
+-
+-		if (psource >= r_sourcemax)
+-			psource -= r_stepback;
+-	}
++/*
++================
++R_DrawSurfaceBlock8_mip1
++================
++*/
++void R_DrawSurfaceBlock8_mip1 (void)
++{
++	R_LightBlock8 (8, 3);
+ }
+ 
+ 
+@@ -442,46 +416,7 @@ R_DrawSurfaceBlock8_mip2
+ */
+ void R_DrawSurfaceBlock8_mip2 (void)
+ {
+-	int				v, i, b, lightstep, lighttemp, light;
+-	unsigned char	pix, *psource, *prowdest;
+-
+-	psource = pbasesource;
+-	prowdest = prowdestbase;
+-
+-	for (v=0 ; v<r_numvblocks ; v++)
+-	{
+-	// FIXME: make these locals?
+-	// FIXME: use delta rather than both right and left, like ASM?
+-		lightleft = r_lightptr[0];
+-		lightright = r_lightptr[1];
+-		r_lightptr += r_lightwidth;
+-		lightleftstep = (r_lightptr[0] - lightleft) >> 2;
+-		lightrightstep = (r_lightptr[1] - lightright) >> 2;
+-
+-		for (i=0 ; i<4 ; i++)
+-		{
+-			lighttemp = lightleft - lightright;
+-			lightstep = lighttemp >> 2;
+-
+-			light = lightright;
+-
+-			for (b=3; b>=0; b--)
+-			{
+-				pix = psource[b];
+-				prowdest[b] = ((unsigned char *)vid.colormap)
+-						[(light & 0xFF00) + pix];
+-				light += lightstep;
+-			}
+-	
+-			psource += sourcetstep;
+-			lightright += lightrightstep;
+-			lightleft += lightleftstep;
+-			prowdest += surfrowbytes;
+-		}
+-
+-		if (psource >= r_sourcemax)
+-			psource -= r_stepback;
+-	}
++	R_LightBlock8 (4, 2);
+ }
+ 
+ 
+@@ -492,46 +427,7 @@ R_DrawSurfaceBlock8_mip3
+ */
+ void R_DrawSurfaceBlock8_mip3 (void)
+ {
+-	int				v, i, b, lightstep, lighttemp, light;
+-	unsigned char	pix, *psource, *prowdest;
+-
+-	psource = pbasesource;
+-	prowdest = prowdestbase;
+-
+-	for (v=0 ; v<r_numvblocks ; v++)
+-	{
+-	// FIXME: make these locals?
+-	// FIXME: use delta rather than both right and left, like ASM?
+-		lightleft = r_lightptr[0];
+-		lightright = r_lightptr[1];
+-		r_lightptr += r_lightwidth;
+-		lightleftstep = (r_lightptr[0] - lightleft) >> 1;
+-		lightrightstep = (r_lightptr[1] - lightright) >> 1;
+-
+-		for (i=0 ; i<2 ; i++)
+-		{
+-			lighttemp = lightleft - lightright;
+-			lightstep = lighttemp >> 1;
+-
+-			light = lightright;
+-
+-			for (b=1; b>=0; b--)
+-			{
+-				pix = psource[b];
+-				prowdest[b] = ((unsigned char *)vid.colormap)
+-						[(light & 0xFF00) + pix];
+-				light += lightstep;
+-			}
+-	
+-			psource += sourcetstep;
+-			lightright += lightrightstep;
+-			lightleft += lightleftstep;
+-			prowdest += surfrowbytes;
+-		}
+-
+-		if (psource >= r_sourcemax)
+-			psource -= r_stepback;
+-	}
++	R_LightBlock8 (2, 1);
+ }
+ 
+ 
+diff --git a/vid_rquake.c b/vid_rquake.c
+--- a/vid_rquake.c
++++ b/vid_rquake.c
+@@ -34,6 +34,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "d_local.h"
+ #include "input.h"
+ #include "platform/input.h"
++#include "slow_rquake.h"
+ #include "stats.h"
+ #include "video.h"
+ #include "hub_status.h"		// the game hub's (pi-5-pc)
+@@ -315,6 +316,7 @@ void VID_Shutdown (void)
+ {
+ 	if (!video_up)
+ 		return;
++	Slow_Write ();
+ 	rst_stop ();
+ 	rv_set_overlay (NULL, 0, 0);
+ 	rv_shutdown ();
+@@ -378,7 +380,9 @@ void VID_Update (vrect_t *rects)
+ 		const uint32_t	*panel = rst_panel (&w, &h);
+ 		rv_set_overlay (panel, w, h);
+ 	}
++	Slow_Enter (SLOW_SCREEN);
+ 	rv_present (vid.buffer);
++	Slow_Frame ();
+ 	rst_frame ();
+ 	VID_TellHub ();
+ 
