@@ -331,6 +331,12 @@ they were gone, and something else could be there: with the first new weapon, or
 for its cross, or the pain's red triangle for a 1, and the sight was missing. Now they stay, they are all loaded with
 the level, and none is drawn without a look at its name.
 
+**Saves from Steam** (`hub/patches/rhl-gamecode`). The original game saves crates, barrels, rocks and the chargers on the walls
+with a part less than the free game code expects, which then read nothing at all of them: everything broke like glass, had
+nothing in it, and the chargers were empty. Now a missing part is no reason to stop. A save that went through
+here before has lost what things are made of, so for glass the game asks the map. All 72 saves at hand, 1,086 things
+that can be broken, are as the maps have them.
+
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
 
