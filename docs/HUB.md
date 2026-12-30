@@ -271,6 +271,22 @@ draw the screen in strips of 16 lines, whoever is free the next one. The picture
 for pixel. On a PC with four cores, in 1920x1200, a whole frame takes less than half the time. `r_threads 1` in
 Quake's console draws on one core, to compare.
 
+**Quake has 32-bit colour** (`hub/patches/quake/0006-colors.patch`). It had 256 colours and 64 steps of brightness: for
+each texel and brightness id's table has the nearest of the 256, and in dark places those are far apart, so walls had bands
+in other tints. Now a pixel keeps the texture's colour and, separately, its brightness in 256 steps. Only when the frame
+goes to the screen do the two become one of 16 million colours, by the same rule id's table was made with (twice as bright
+at one end, black at the other). Textures, water, sky, fire and what glows are id's as before.
+
+* **Options > Video Options, C** switches to "Classic (256)" and back (`vid_colors 8` or `32` in the console).
+* Classic is exactly the old picture: with it, every frame of the three demos and of all 38 maps is the same.
+* It costs memory, not looks: the frame and the lit textures take twice as much, and Quake reserves 128 MB, not 64.
+  On a PC a 1920x1200 frame takes 3.4 ms instead of 2.8.
+* Screenshots (F12) have all the colours too.
+
+**Blood, sparks and smoke in Quake have their right size** (`0005-particles.patch`). id's code doubled them with every
+320 pixels of width. That is right for 320 and 640, the sizes it was made for, but at 1920 they were 32 times as large
+instead of 5 (a limit of 24 pixels hid the worst of it). In id's own sizes nothing changes. Half-Life never had this.
+
 **Where the time goes** is in a file for both: `Quake/id1/slow-frames.txt` and `Half-Life/valve/slow-frames.txt`, for
 each map and size. Quake writes it when a level is loaded and on quitting. `RQUAKE_SLOW_LOG=0` in
 `Quake/rquake.env` turns it off.
@@ -283,7 +299,9 @@ each map and size. Quake writes it when a level is loaded and on quitting. `RQUA
 | "Questionable Ethics" | 1920x1200 | 9.1 ms | 6 of 14,304 |
 | Menus | both | 12 to 17 ms | many |
 
-What those logs led to (`hub/patches/half-life/0004-marks-and-menus.patch`):
+What those logs led to (`hub/patches/half-life/0004-marks-and-menus.patch`), and with it, in 1920x1200: "Questionable
+Ethics" 8.7 ms, no stop left in the fight in the computer room, and menus 4.8 ms, not 15.3. **Quake** in 1920x1200, in 256
+colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames over 16.7 ms.
 
 * **Bullet holes, scorch marks and blood were read from the card when first needed**, 30 to 80 ms in the middle of a
   fight. The marks themselves are small. But without an extension the engine looked for each by listing the folder, and after
@@ -296,7 +314,8 @@ What those logs led to (`hub/patches/half-life/0004-marks-and-menus.patch`):
 * **The yellow menu entries had steps.** They are pictures of 156x26 pixels, 389 wide on a screen of 1920x1200, and were made
   larger with hard edges. Pictures that get larger are smooth now, once: the result is kept.
 * **Left as it is: being thrown to Xen in the cascade**, half a second at 17 to 18 ms. Lightning covers the screen up to
-  2.2 times there. By the time it takes, a Pi 5 waits for its memory then, not for the arithmetic.
+  2.2 times there. By the time it takes, a Pi 5 waits for its memory then, not for the arithmetic. The second and a
+  half after coming back is the same: the picture fades in, and that alone is 7.5 ms (about 50 frames at 17 to 18 ms).
 
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
@@ -417,8 +436,8 @@ Each ends with something to try.
    all four cores. On a PC, all 38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error. Quake's
    older sizes look as before, pixel for pixel; and every frame of its three demos, and of a look around all of its maps, is the
    same from four cores as from one, with nothing for GCC's thread checker to find. **On a real Pi 5: Half-Life in 1920x1080 at 60,
-   with a few slow frames in the cascade ("The picture", above).** Not measured yet: Quake there, and
-   Half-Life's menus since they only draw what changed.*
+   with a few slow frames in the cascade, and Quake in 1920x1200 without one ("The picture", above).** Not measured
+   yet: Quake in 32-bit colour.*
 7. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 

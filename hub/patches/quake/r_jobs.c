@@ -84,7 +84,7 @@ typedef struct
 	enum { OP_ALIAS, OP_SPRITE, OP_PARTICLES } kind;
 	int				top, bottom;		// lines (bottom not included)
 	affinetridesc_t	tris;				// OP_ALIAS
-	void			*colormap;
+	byte			*colormap;
 	int				numverts;
 	gradients_t		g;					// OP_SPRITE
 	sspan_t			*spans;
@@ -191,8 +191,12 @@ static void R_EmptyQueue (void)
 
 void R_InitJobs (void)
 {
+	int		i;
+
 	Cvar_RegisterVariable (&r_threads);
 	R_EmptyQueue ();
+	for (i=0 ; i<256 ; i++)
+		r_samecolors[i] = i;
 }
 
 void R_QueueSurface (void)
@@ -349,7 +353,7 @@ static void R_ParticleStrip (const drawparticle_t *p, int count)
 	{
 		int		v = p->v, bottom = p->v + (p->pix << d_y_aspect_shift), i;
 		short	*pz;
-		byte	*pdest;
+		dot_t	*pdest;
 
 		if (v < strip_top)
 			v = strip_top;
@@ -363,7 +367,7 @@ static void R_ParticleStrip (const drawparticle_t *p, int count)
 				if (pz[i] <= p->izi)
 				{
 					pz[i] = p->izi;
-					pdest[i] = p->color;
+					pdest[i] = DOT_UNLIT (p->color);
 				}
 		}
 	}
@@ -468,7 +472,7 @@ void R_FinishDrawing (void)
 	gradients_t		g;
 	drawsurf_t		surf = r_drawsurf;
 	affinetridesc_t	tris = r_affinetridesc;
-	void			*colormap = acolormap;
+	byte			*colormap = acolormap;
 
 	if (!started && !surfs.num && !jobs.num && !ops.num)
 		return;

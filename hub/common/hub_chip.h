@@ -299,15 +299,18 @@ static void chip_panel(void)
     CHIP.panel_pending = 1;
 }
 
-/* A frame, with a palette (src8) or in true colour (src32), when the last one is on screen
+/* A frame, with a palette (src) or in true colour (src32), when the last one is on screen
  * (wait_flip): 0, or -1 if it couldn't be shown this way. */
-static int chip_present(const uint8_t *src8, const uint32_t *src32)
+#ifndef CHIP_PIXEL              /* (what rs_expand takes: Quake's pixels have 16 bits) */
+#define CHIP_PIXEL uint8_t
+#endif
+static int chip_present(const CHIP_PIXEL *src, const uint32_t *src32)
 {
     if (!CHIP.on)
         return -1;
     dumb_buf *b = &CHIP.buf[CHIP.back];
-    if (src8)
-        rs_expand(&V.sc, b->map, b->pitch, src8, V.pal);
+    if (src)
+        rs_expand(&V.sc, b->map, b->pitch, src, V.pal);
     else
         for (int y = 0; y < V.sc.src_h; y++)
             memcpy((uint8_t *)b->map + (size_t)y * b->pitch, src32 + (size_t)y * V.sc.src_w,

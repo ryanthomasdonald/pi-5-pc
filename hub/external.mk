@@ -6,7 +6,7 @@ include $(sort $(wildcard $(BR2_EXTERNAL_PI_HUB_PATH)/package/*/*.mk))
 # sources: DOOM's menu gets a way out, all three tell the front of the case how the
 # game goes (common/hub_status.h), Quake and Half-Life have HD sizes, and the Pi's
 # display chip shows Quake's and DOOM's pictures as well (common/hub_chip.h). Quake
-# is drawn on all cores (patches/quake/r_jobs.c). Half-Life doesn't stop for bullet
+# is drawn on all cores (patches/quake/r_jobs.c), in 32-bit colour. Half-Life doesn't stop for bullet
 # marks any more, its menus only draw what changed, and their letters are smooth.
 #
 # (Buildroot leaves files that are newer than the original: on a rebuild those are the
@@ -52,6 +52,10 @@ define HUB_PATCH_QUAKE
 	$(call hub-patch,RQUAKE_QUAKE,1,quake/0004-all-cores.patch,\
 		Makefile.rquake d_edge.c d_local.h d_part.c d_polyse.c d_sprite.c d_surf.c \
 		d_vars.c model.c quakedef.h r_aclip.c r_alias.c r_edge.c r_local.h r_surf.c)
+	$(call hub-patch,RQUAKE_QUAKE,1,quake/0005-particles.patch,d_modech.c)
+	$(call hub-patch,RQUAKE_QUAKE,1,quake/0006-colors.patch,\
+		cl_parse.c cl_tent.c client.h d_fill.c d_init.c d_zpoint.c r_misc.c render.h \
+		sys_rquake.c vid.h view.c)
 	cp $(foreach f,r_jobs.c r_jobs.h slow_rquake.c slow_rquake.h,$(BR2_EXTERNAL_PI_HUB_PATH)/patches/quake/$(f)) $(@D)/
 	cp $(HUB_STATUS_H) $(@D)/
 	cp $(HUB_CHIP_H) $(@D)/platform/
