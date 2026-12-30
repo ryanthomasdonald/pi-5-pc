@@ -74,6 +74,8 @@ define HUB_PATCH_HALF_LIFE
 		ref/soft/r_image.c ref/soft/r_local.h ref/soft/r_spans.c)
 	$(call hub-patch,RHL_ENGINE,1,half-life/0005-strips.patch,\
 		engine/platform/rpi/slow_rpi.c ref/soft/r_main.c ref/soft/r_misc.c)
+	$(call hub-patch,RHL_ENGINE,1,half-life/0006-sharp-hud.patch,\
+		engine/client/client.h engine/client/dll_int/cl_game.c)
 	cp $(HUB_STATUS_H) $(@D)/engine/platform/rpi/
 endef
 RHL_ENGINE_POST_RSYNC_HOOKS += HUB_PATCH_HALF_LIFE

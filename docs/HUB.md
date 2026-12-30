@@ -319,11 +319,17 @@ colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames ov
   the screen took 7 ms on a Pi 5. Now a strip of 16 lines that has much over it waits a moment, and is then drawn completely in
   one core's own cache: walls, monsters, lightning, the HUD, the fade. Then it is written out, once. Strips with
   little over them (as the last frame had it) are drawn early, as before. In the cascade nothing is read back any more, in
-  ordinary play a tenth of what it was. The pictures are the same: 626,837 strips on 62 maps were drawn both ways. On a PC
-  it makes no difference, so what it does on a Pi isn't known yet. Before: 17 to 20 ms for half a second when thrown to Xen,
-  17 to 18 ms for a second and a half after coming back.
-* `slow-frames.txt` has a new line at the top: how long it takes to read a megabyte of the picture, and of other
-  memory. They should be about the same. "drawing" has the HUD in it now when it is drawn together with the view.
+  ordinary play a tenth of what it was. The pictures are the same: 626,837 strips on 62 maps were drawn both ways. On a
+  PC it makes no difference. On a Pi 5, in 1920x1200, the cascade had 40 frames over 16.7 ms and the map after it 75. Now
+  they have two each: a level change, and once an autosave, once the HUD's first pictures. The averages: 7.1 ms instead of 9.4, and 6.7 instead of 10.1.
+* `slow-frames.txt` has a line at the top: how long it takes to read a megabyte of the picture, and of other memory. On
+  a Pi 5 that is 0.08 and 0.10 ms, for one core. "drawing" has the HUD in it when it is drawn together with the view.
+
+**The HUD's digits in HD** (`0006-sharp-hud.patch`). On large screens the engine draws the 25th anniversary's pictures, which
+are twice the size, instead of the ones the game asks for. It remembered where each was loaded, but after a level change
+they were gone, and something else could be there: with the first new weapon, or the first damage, the health had a 9
+for its cross, or the pain's red triangle for a 1, and the sight was missing. Now they stay, they are all loaded with
+the level, and none is drawn without a look at its name.
 
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
@@ -445,7 +451,7 @@ Each ends with something to try.
    older sizes look as before, pixel for pixel; and every frame of its three demos, and of a look around all of its maps, is the
    same from four cores as from one, with nothing for GCC's thread checker to find. **On a real Pi 5: Half-Life in 1920x1080 at 60,
    with a few slow frames in the cascade, and Quake in 1920x1200 and 32-bit colour without one in play ("The
-   picture", above).** Not measured yet: Half-Life's lightning and fades, strip by strip.*
+   picture", above).***
 7. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 
