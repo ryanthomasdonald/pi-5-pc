@@ -1,0 +1,550 @@
+diff --git a/engine/client/cl_tent.c b/engine/client/cl_tent.c
+--- a/engine/client/cl_tent.c
++++ b/engine/client/cl_tent.c
+@@ -2960,6 +2960,18 @@ int GAME_EXPORT CL_DecalIndex( int id )
+ 			}
+ 		}
+ 
++#if XASH_RPI
++		// (hub) they are in decals.wad: no need to look for every kind of picture
++		if( !gl_texturenum && host.draw_decals[id][0] )
++		{
++			string mipname;
++
++			if( Q_snprintf( mipname, sizeof( mipname ), "%s.mip", host.draw_decals[id] ) > 0 )
++				gl_texturenum = ref.dllFuncs.GL_LoadTexture( mipname, NULL, 0, TF_DECAL );
++			Image_SetForceFlags( IL_LOAD_DECAL );
++		}
++#endif // XASH_RPI
++
+ 		if( !gl_texturenum )
+ 			gl_texturenum = ref.dllFuncs.GL_LoadTexture( host.draw_decals[id], NULL, 0, TF_DECAL );
+ 
+diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
+--- a/engine/client/parse/cl_parse.c
++++ b/engine/client/parse/cl_parse.c
+@@ -1754,6 +1754,13 @@ void CL_RegisterResources( sizebuf_t *msg, connprotocol_t proto )
+ 			// tell rendering system we have a new set of models.
+ 			ref.dllFuncs.R_NewMap ();
+ 
++#if XASH_RPI
++			// (hub) all the marks there are, now: the first shot, or explosion, of each kind
++			// had to wait for its own. (The next levels have them already)
++			for( i = 1; i < MAX_DECALS && host.draw_decals[i][0]; i++ )
++				CL_DecalIndex( i );
++#endif // XASH_RPI
++
+ 			Mod_LoadDetailTextures( cl.worldmodel );
+ 
+ 			// check if this map must start from dark screen
+diff --git a/filesystem/dir.c b/filesystem/dir.c
+--- a/filesystem/dir.c
++++ b/filesystem/dir.c
+@@ -439,6 +439,55 @@ static void FS_PrintInfo_DIR( searchpath_t *search, char *dst, size_t size )
+ 	Q_strncpy( dst, search->filename, size );
+ }
+ 
++#if XASH_RPI
++/*
++(hub) What is in a folder, for FS_Search. It listed the folder each time: for every picture
++asked for without its extension, which bullet marks are. After a save Linux has forgotten the
++card's folders, and that took a Pi 5 30 ms, in the middle of a fight. The names are known
++already, and whoever writes says so (CG_FolderChanges)
++*/
++static void FS_ListKnown( dir_t *dir, const char *path, const char *netpath, stringlist_t *list )
++{
++	for( const char *next; *path; path = *next ? next + 1 : next )
++	{
++		char name[MAX_SYSPATH];
++
++		next = Q_strchrnul( path, '/' );
++		if( next == path ) // (two slashes)
++			continue;
++		Q_strncpy( name, path, Q_min((size_t)( next - path + 1 ), sizeof( name )));
++
++		const int i = dir->numentries > 0 ? FS_FindDirEntry( dir, name, false ) : -1;
++
++		if( i < 0 )
++		{
++			listdirectory( list, netpath, false );
++			return;
++		}
++		dir = &dir->entries[i];
++	}
++
++	if( dir->numentries == DIRENTRY_NOT_SCANNED )
++		FS_PopulateDirEntries( dir, netpath );
++
++	const uint changes = CG_FolderChanges( netpath );
++
++	if( dir->numentries < 0 || dir->changes != changes )
++	{
++		listdirectory( list, netpath, false );
++		if( dir->numentries > 0 && list->numstrings > 0 )
++		{
++			FS_MergeDirEntries( dir, list );
++			dir->changes = changes;
++		}
++		return;
++	}
++
++	for( int i = 0; i < dir->numentries; i++ )
++		stringlistappend( list, dir->entries[i].name );
++}
++#endif // XASH_RPI
++
+ static int FS_FindFile_DIR( searchpath_t *search, const char *path, char *fixedname, size_t len )
+ {
+ 	char netpath[MAX_SYSPATH];
+@@ -482,7 +531,11 @@ static void FS_Search_DIR( searchpath_t *search, stringlist_t *list, const char
+ 	}
+ 
+ 	stringlistinit( &dirlist );
++#if XASH_RPI
++	FS_ListKnown( search->dir, basepath, netpath, &dirlist );
++#else // !XASH_RPI
+ 	listdirectory( &dirlist, netpath, false );
++#endif // !XASH_RPI
+ 
+ 	Q_strncpy( temp, basepath, sizeof( temp ));
+ 
+diff --git a/ref/soft/r_draw.c b/ref/soft/r_draw.c
+--- a/ref/soft/r_draw.c
++++ b/ref/soft/r_draw.c
+@@ -62,6 +62,10 @@ typedef struct
+ 	int           rendermode;
+ 	pixel_t       color;
+ 	byte          alpha;
++	const short   (*trim)[2]; // see R_TrimPicture. NULL: draw all of it
++	int           s1, sw;     // the texels of a row, for that
++	uint64_t      made;       // from what, if texels is only for this time (R_ScaledOnce)
++	uint64_t      key;        // what will be seen of it (R_StripKey)
+ } picture_t;
+ 
+ #define MAX_PICTURES 2048
+@@ -143,23 +147,22 @@ static inline __attribute__(( always_inline )) void R_RowStyle( pixel_t *dest, c
+ 	}
+ }
+ 
+-static void R_DrawRow( pixel_t *dest, const pixel_t *source, const picture_t *pic )
++static void R_DrawRow( pixel_t *dest, const pixel_t *source, const picture_t *pic, uint first, int count )
+ {
+ 	const uint     fstep = pic->fstep;
+ 	const qboolean transparent = pic->transparent;
+-	int            count = pic->w;
+ 	const uint     opaque = transparent ? 0 : PIXEL_OPAQUE;
+ 	const qboolean tinted = pic->color != COLOR_WHITE;
+ 	pixel_t        row[ROW_PIXELS];
+ 
+ 	if( fstep != 0x10000 && !tinted && !transparent && pic->alpha == 255 && pic->rendermode != kRenderTransAdd && pic->rendermode != kRenderScreenFadeModulate )
+ 	{
+-		for( uint u = 0, f = 0; u < count; u++, f += fstep )
++		for( uint u = 0, f = first * fstep; u < count; u++, f += fstep )
+ 			dest[u] = source[f >> 16] | PIXEL_OPAQUE;
+ 		return;
+ 	}
+ 
+-	for( uint f = 0; count > 0; )
++	for( uint f = first * fstep; count > 0; )
+ 	{
+ 		const int     n = Q_min( count, ROW_PIXELS );
+ 		const pixel_t *src = row;
+@@ -457,6 +460,35 @@ static inline __attribute__(( always_inline )) void R_FillRow( pixel_t *dest, in
+ 	}
+ }
+ 
++/*
++=============
++R_TrimPicture
++
++(hub) The menu's glowing letters are half a screen of pixels, nearly all of them transparent.
++Where the others begin and end, in each row
++=============
++*/
++static const short ( *R_TrimPicture( image_t *pic ))[2]
++{
++	if( !pic->trim && pic->alpha_pixels && pic->width < 32768 )
++	{
++		pic->trim = Mem_Malloc( r_temppool, pic->height * sizeof( *pic->trim ));
++		for( int y = 0; y < pic->height; y++ )
++		{
++			const pixel_t *row = pic->alpha_pixels + y * pic->width;
++			int           first = 0, end = pic->width;
++
++			while( end > 0 && PIXEL_A( row[end - 1] ) == 0 )
++				end--;
++			while( first < end && PIXEL_A( row[first] ) == 0 )
++				first++;
++			pic->trim[y][0] = first;
++			pic->trim[y][1] = end;
++		}
++	}
++	return (const short (*)[2])pic->trim;
++}
++
+ /*
+ =============
+ R_DrawPicture
+@@ -476,7 +508,26 @@ static void R_DrawPicture( const picture_t *pic, int top, int bottom )
+ 		if( pic->kind == PIC_KEEP )
+ 			memcpy( dest, pic->last + y * vid.rowbytes, pic->w * sizeof( *dest ));
+ 		else if( pic->kind == PIC_PICTURE )
+-			R_DrawRow( dest, pic->texels + ( pic->skip + y - pic->y ) * pic->th / pic->ph * pic->pitch, pic );
++		{
++			const int row = ( pic->skip + y - pic->y ) * pic->th / pic->ph;
++			int       first = 0, end = pic->w;
++
++			if( pic->trim )
++			{
++				// pixel u shows texel u * fstep >> 16
++				const int a = pic->trim[row][0] - pic->s1, b = pic->trim[row][1] - pic->s1;
++
++				if( a >= pic->sw || b <= 0 )
++					continue;
++				if( a > 0 )
++					first = (((uint64_t)a << 16 ) + pic->fstep - 1 ) / pic->fstep;
++				if( b < pic->sw )
++					end = Q_min( end, (int)(((( uint64_t )b << 16 ) + pic->fstep - 1 ) / pic->fstep ));
++				if( first >= end )
++					continue;
++			}
++			R_DrawRow( dest + first, pic->texels + row * pic->pitch, pic, first, end - first );
++		}
+ 		else if( pic->rendermode == kRenderScreenFadeModulate )
+ 			R_FillRow( dest, pic->w, pic->color, 255, ROW_MODULATE );
+ 		else if( pic->rendermode == kRenderTransAdd ) // (alpha is in the colour already: see _TriColor4f)
+@@ -487,27 +538,152 @@ static void R_DrawPicture( const picture_t *pic, int top, int bottom )
+ 	}
+ }
+ 
+-// the menu's background comes in tiles, from the left: do the pictures from first on cover
+-// these lines, before any is seen through?
+-static qboolean R_StripCovered( int first, int top, int bottom )
++/*
++=============
++R_StripKey
++
++(hub) A menu hardly changes, and was drawn anew for every frame, all of the screen. But the
++display has three buffers, which take turns, and what was drawn in one is still there when
++its turn comes again. So each strip has a number for all that is drawn in it, and is left
++alone if that is what this buffer has already.
++
++That counts only for strips that the pictures cover without gaps (the menu's background
++does): in others something from before can be seen. Whoever else draws calls
++R_PictureChanged
++=============
++*/
++#define PIC_STRIPS   ( MAXHEIGHT / PIC_STRIP + 1 )
++#define KEPT_BUFFERS 4
++
++uint r_texturechanges; // a texture's texels aren't what they were
++
++static struct
+ {
+-	int covered = 0;
++	const pixel_t *buffer;
++	uint          used;
++	uint64_t      strips[PIC_STRIPS]; // 0: don't know
++} kept[KEPT_BUFFERS];
++
++static uint64_t *keptstrips; // of the buffer that is drawn in
++static int      freshstrip;  // drawn in any case: whatever went wrong is gone two seconds later
++static int      solid[MAX_PICTURES], numsolid; // pictures that hide what is behind them
++
++void R_ForgetKept( void )
++{
++	memset( kept, 0, sizeof( kept ));
++}
++
++static uint64_t *R_KeptStrips( void )
++{
++	static uint clock;
++	int         n = 0;
++
++	for( int i = 0; i < KEPT_BUFFERS; i++ )
++	{
++		if( kept[i].buffer == vid.buffer )
++		{
++			n = i;
++			break;
++		}
++		if( kept[i].used < kept[n].used )
++			n = i;
++	}
++	if( kept[n].buffer != vid.buffer )
++	{
++		memset( &kept[n], 0, sizeof( kept[n] ));
++		kept[n].buffer = vid.buffer;
++	}
++	kept[n].used = ++clock;
++	return kept[n].strips;
++}
++
++void R_PictureChanged( void )
++{
++	memset( R_KeptStrips(), 0, sizeof( kept[0].strips ));
++}
++
++static inline uint64_t R_Mix( uint64_t key, uint64_t value )
++{
++	key = ( key ^ value ) * 0x9E3779B97F4A7C15ull;
++	return key ^ key >> 32;
++}
++
++static uint64_t R_PictureKey( const picture_t *pic )
++{
++	uint64_t key = R_Mix( r_texturechanges, pic->kind | pic->rendermode << 4 | pic->transparent << 12 | (uint64_t)pic->alpha << 16 | (uint64_t)pic->color << 32 );
++
++	key = R_Mix( key, (uint)pic->x | (uint64_t)(uint)pic->y << 32 );
++	key = R_Mix( key, (uint)pic->w | (uint64_t)(uint)pic->h << 32 );
++	key = R_Mix( key, pic->made ? pic->made : (uintptr_t)pic->texels );
++	key = R_Mix( key, (uint)pic->pitch | (uint64_t)pic->fstep << 32 );
++	key = R_Mix( key, (uint)pic->skip | (uint64_t)(uint)pic->th << 32 );
++	return R_Mix( key, (uint)pic->ph );
++}
++
++static uint64_t R_StripKey( int first, int top, int bottom )
++{
++	uint64_t key = 1;
+ 
+ 	for( int i = first; i < numpictures; i++ )
+ 	{
+ 		const picture_t *pic = &pictures[i];
+ 
+-		if( pic->y >= bottom || pic->y + pic->h <= top )
+-			continue;
+-		if( pic->y > top || pic->y + pic->h < bottom || pic->x > covered || pic->transparent || pic->alpha < 255
+-			|| pic->rendermode == kRenderTransAdd || pic->rendermode == kRenderScreenFadeModulate )
+-			return false;
+-		covered = Q_max( covered, pic->x + pic->w );
+-		if( covered >= vid.width )
+-			return true;
++		if( pic->kind != PIC_KEEP && pic->y < bottom && pic->y + pic->h > top )
++			key = R_Mix( key, pic->key );
++	}
++	return key ? key : 1;
++}
++
++// do these solid pictures, and those after them, cover these lines? (The background comes
++// in tiles)
++static qboolean R_StripCovered( int first, int top, int bottom )
++{
++	while( top < bottom )
++	{
++		int covered = 0, down = bottom; // lines from top to down
++
++		while( covered < vid.width )
++		{
++			int next = covered;
++
++			for( int i = first; i < numsolid; i++ )
++			{
++				const picture_t *pic = &pictures[solid[i]];
++
++				if( pic->y <= top && pic->y + pic->h > top && pic->x <= covered && pic->x + pic->w > next )
++				{
++					next = pic->x + pic->w;
++					down = Q_min( down, pic->y + pic->h );
++				}
++			}
++			if( next == covered )
++				return false;
++			covered = next;
++		}
++		top = down;
+ 	}
+ 
+-	return false;
++	return true;
++}
++
++// the first picture that can be seen in these lines: those before it are behind others, all
++// of them. -1: what was there before the pictures can be seen
++static int R_FirstSeen( int top, int bottom )
++{
++	int covers = 0, not = numsolid;
++
++	if( !R_StripCovered( 0, top, bottom ))
++		return -1;
++
++	while( not - covers > 1 )
++	{
++		const int i = ( covers + not ) / 2;
++
++		if( R_StripCovered( i, top, bottom ))
++			covers = i;
++		else not = i;
++	}
++	return solid[covers];
+ }
+ 
+ static void R_DrawPictureStrips( void *arg )
+@@ -517,12 +693,14 @@ static void R_DrawPictureStrips( void *arg )
+ 	while(( strip = atomic_fetch_add( &nextstrip, 1 )) * PIC_STRIP < vid.height )
+ 	{
+ 		const int top = strip * PIC_STRIP, bottom = Q_min( top + PIC_STRIP, vid.height );
+-		int       i = 0;
++		const int      first = R_FirstSeen( top, bottom );
++		const uint64_t key = first >= 0 ? R_StripKey( first, top, bottom ) : 0;
+ 
+-		if( pictures[0].kind == PIC_KEEP && R_StripCovered( 1, top, bottom ))
+-			i = 1;
+-		for( ; i < numpictures; i++ )
++		if( key && key == keptstrips[strip] && strip != freshstrip )
++			continue;
++		for( int i = Q_max( first, 0 ); i < numpictures; i++ )
+ 			R_DrawPicture( &pictures[i], top, bottom );
++		keptstrips[strip] = key;
+ 	}
+ }
+ 
+@@ -545,6 +723,19 @@ void R_FinishPictures( void )
+ 
+ 	if( pixels > 20000 ) // (a HUD alone isn't worth waking the others)
+ 	{
++		numsolid = 0;
++		for( int i = 0; i < numpictures; i++ )
++		{
++			picture_t *pic = &pictures[i];
++
++			pic->key = R_PictureKey( pic );
++			if( pic->kind != PIC_KEEP && !pic->transparent && pic->alpha == 255
++				&& pic->rendermode != kRenderTransAdd && pic->rendermode != kRenderScreenFadeModulate )
++				solid[numsolid++] = i;
++		}
++		keptstrips = R_KeptStrips();
++		freshstrip = ( freshstrip + 1 ) % PIC_STRIPS;
++
+ 		atomic_store( &nextstrip, 0 );
+ 		R_RunJob( R_DrawPictureStrips, NULL );
+ 	}
+@@ -552,6 +743,7 @@ void R_FinishPictures( void )
+ 	{
+ 		for( int i = 0; i < numpictures; i++ )
+ 			R_DrawPicture( &pictures[i], 0, vid.height );
++		R_PictureChanged();
+ 	}
+ 	numpictures = 0;
+ 	numscaled = 0;
+@@ -653,17 +845,26 @@ static void R_DrawStretchPicImplementation( int x, int y, int w, int h, int s1,
+ 		R_FinishPictures();
+ 
+ 	const pixel_t *made = NULL;
++	uint64_t      from = 0;
+ 
+ 	if( skip == 0 && !transparent )
+ 		made = R_SmallPicture( pic, w, h, s1, t1, s2, t2 );
+ 	if( skip == 0 && !made )
++	{
+ 		made = R_ScaledOnce( w, h, buffer + t1 * pic->width + s1, pic->width, s2 - s1, t2 - t1, transparent );
++		if( made )
++		{
++			from = R_Mix((uintptr_t)( buffer + t1 * pic->width + s1 ), pic->width );
++			from = R_Mix( from, (uint)( s2 - s1 ) | (uint64_t)(uint)( t2 - t1 ) << 32 ) | 1;
++		}
++	}
+ 
+ 	picture_t *p = R_QueuePicture( PIC_PICTURE, x, y, w, height );
+ 
+ 	if( made )
+ 	{
+ 		p->texels = made;
++		p->made = from;
+ 		p->pitch = w;
+ 		p->fstep = 0x10000;
+ 		p->th = p->ph = 1;
+@@ -676,6 +877,12 @@ static void R_DrawStretchPicImplementation( int x, int y, int w, int h, int s1,
+ 		p->skip = skip;
+ 		p->th = t2 - t1;
+ 		p->ph = h;
++		if( transparent && p->fstep > 0 && R_TrimPicture( pic ))
++		{
++			p->trim = (const short (*)[2])pic->trim + t1;
++			p->s1 = s1;
++			p->sw = s2 - s1;
++		}
+ 	}
+ 	p->transparent = transparent;
+ }
+diff --git a/ref/soft/r_glblit.c b/ref/soft/r_glblit.c
+--- a/ref/soft/r_glblit.c
++++ b/ref/soft/r_glblit.c
+@@ -423,6 +423,7 @@ static qboolean R_AllocScreen( void )
+ 		free( vid.buffer );
+ 	vid.buffer = NULL;
+ 	vid.stale = false;
++	R_ForgetKept();
+ 
+ 	// (only our own platform's buffers can be read as fast as they are written)
+ 	swblit.direct = false;
+@@ -457,6 +458,7 @@ void R_KeepPicture( void )
+ 
+ 	vid.stale = false;
+ 	memcpy( vid.buffer, vid.last, vid.width * vid.height * sizeof( pixel_t ));
++	R_PictureChanged();
+ }
+ 
+ void R_BlitScreen( void )
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -272,6 +272,14 @@ upload texture into video memory
+ */
+ static qboolean GL_UploadTexture( image_t *tex, rgbdata_t *pic )
+ {
++	r_texturechanges++;
++	if( tex && tex->trim )
++	{
++		R_FinishPictures(); // (it may be in the queue)
++		Mem_Free( tex->trim );
++		tex->trim = NULL;
++	}
++
+ 	byte     *data;
+ 	qboolean normalMap = false;
+ 
+@@ -515,6 +523,12 @@ static void GL_DeleteTexture( image_t *tex )
+ 	if( tex->lit )
+ 		Mem_Free( tex->lit );
+ 	R_FreeSmallPicture( tex );
++	if( tex->trim )
++	{
++		R_FinishPictures();
++		Mem_Free( tex->trim );
++	}
++	r_texturechanges++;
+ 
+ 	memset( tex, 0, sizeof( *tex ));
+ }
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -311,6 +311,7 @@ typedef struct image_s
+ 	short          (*lit)[2];                               // see R_LitRows
+ 
+ 	smallpic_t     small[SMALL_PICTURES];                   // see R_SmallPicture
++	short          (*trim)[2];                              // see R_TrimPicture
+ 
+ 	uint           hashValue;
+ 	struct image_s *nextHash;
+@@ -1057,6 +1058,9 @@ void R_InitCaches( void );
+ void R_BlitScreen( void );
+ void R_KeepPicture( void );
+ void R_FinishPictures( void );
++void R_PictureChanged( void );
++void R_ForgetKept( void );
++extern uint r_texturechanges;
+ void R_FreeSmallPicture( image_t *pic );
+ extern uint r_smalltexels;
+ qboolean R_InitBlit( qboolean gl );
+diff --git a/ref/soft/r_spans.c b/ref/soft/r_spans.c
+--- a/ref/soft/r_spans.c
++++ b/ref/soft/r_spans.c
+@@ -1664,6 +1664,7 @@ static void R_EndSpans( void )
+ 
+ 	R_DrawStrips( running );
+ 	R_WaitHelpers();
++	R_PictureChanged();
+ 
+ 	R_EmptyQueue( running );
+ 	running = NULL;

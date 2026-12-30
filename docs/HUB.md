@@ -275,8 +275,26 @@ Quake's console draws on one core, to compare.
 each map and size. Quake writes it when a level is loaded and on quitting. `RQUAKE_SLOW_LOG=0` in
 `Quake/rquake.env` turns it off.
 
-**On a Pi 5** (30 December 2026), Half-Life in 1920x1080, 17,444 frames of the resonance cascade and around it: 8.5 to 8.7
-ms a frame on average, 30 frames over 16.7 ms, among them the level changes. The menus take 12 to 17 ms.
+**On a Pi 5** (30 December 2026), Half-Life:
+
+| | Size | Average | Over 16.7 ms |
+|---|---|---|---|
+| The resonance cascade and around it | 1920x1080 | 8.5 to 8.7 ms | 30 of 17,444 frames |
+| "Questionable Ethics" | 1920x1200 | 9.1 ms | 6 of 14,304 |
+| Menus | both | 12 to 17 ms | many |
+
+What those logs led to (`hub/patches/half-life/0004-marks-and-menus.patch`):
+
+* **Bullet holes, scorch marks and blood were read from the card when first needed**, 30 to 80 ms in the middle of a
+  fight. The marks themselves are small. But without an extension the engine looked for each by listing the folder, and after
+  a save Linux has forgotten the card's folders. Now it uses the list it has, unless something was written there, and all the
+  marks are loaded with the level.
+* **The menus were drawn anew 60 times a second**, all of the screen. The display's three buffers still have what was drawn
+  in them, so each strip of 32 lines has a number for all that is in it, and is left alone when that is
+  there already. What is hidden behind something else, and the transparent borders of pictures, are left out as well. On a PC
+  a menu takes 0.1 to 0.6 ms instead of 1.1 to 1.7. The pictures are the same.
+* **Left as it is: being thrown to Xen in the cascade**, half a second at 17 to 18 ms. Lightning covers the screen up to
+  2.2 times there. By the time it takes, a Pi 5 waits for its memory then, not for the arithmetic.
 
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
@@ -397,8 +415,8 @@ Each ends with something to try.
    all four cores. On a PC, all 38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error. Quake's
    older sizes look as before, pixel for pixel; and every frame of its three demos, and of a look around all of its maps, is the
    same from four cores as from one, with nothing for GCC's thread checker to find. **On a real Pi 5: Half-Life in 1920x1080 at 60,
-   with a few slow frames in the cascade ("The picture", above).** Not measured yet: Quake there. Left to do:
-   Half-Life's menus, and those few frames.*
+   with a few slow frames in the cascade ("The picture", above).** Not measured yet: Quake there, and
+   Half-Life's menus since they only draw what changed.*
 7. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 
