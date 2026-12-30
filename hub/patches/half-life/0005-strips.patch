@@ -25,7 +25,7 @@ diff --git a/engine/platform/rpi/slow_rpi.c b/engine/platform/rpi/slow_rpi.c
  } sl;
  
  /*
-@@ -314,6 +317,39 @@ void RPi_LoadedFile( const char *name, double seconds )
+@@ -314,6 +317,40 @@ void RPi_LoadedFile( const char *name, double seconds )
  	}
  }
  
@@ -54,6 +54,7 @@ diff --git a/engine/platform/rpi/slow_rpi.c b/engine/platform/rpi/slow_rpi.c
 +	const size_t   size = (size_t)refState.width * refState.height * 4 & ~(size_t)63;
 +	byte           *other;
 +
++	sl.picture = -1.0; // (it was asked)
 +	if( !picture || size < ( 1 << 20 ) || !( other = malloc( size * 2 )))
 +		return;
 +	memset( other, 1, size * 2 ); // (the first half isn't in the caches any more)
@@ -65,16 +66,18 @@ diff --git a/engine/platform/rpi/slow_rpi.c b/engine/platform/rpi/slow_rpi.c
  static void SL_Write( void )
  {
  	file_t *f = FS_Open( "slow-frames.txt", "w", true );
-@@ -329,6 +365,8 @@ static void SL_Write( void )
+@@ -329,6 +366,10 @@ static void SL_Write( void )
  	FS_Printf( f, "Raspberry Half-Life: where the time goes (ms a frame; %.1f is 60 FPS)\n", SLOW_MS );
  	FS_Printf( f, "Engine: %s. Running for %.1f minutes.\n", COM_StringEmptyOrNULL( engine ) ? "?" : engine, ( sl.written - sl.began ) / 60.0 );
  	FS_Printf( f, "(A new file each time the game starts. The Pi has no clock: ignore the file's date.)\n\n" );
 +	if( sl.picture > 0.0 )
 +		FS_Printf( f, "To read a megabyte: %.2f ms from the picture, %.2f from other memory.\n\n", sl.picture * 1e3, sl.memory * 1e3 );
++	else if( sl.picture < 0.0 )
++		FS_Printf( f, "The picture is drawn in other memory, and copied to the display.\n\n" );
  	for( int i = 0; i < sl.nummaps; i++ )
  	{
  		const slowmap_t *m = &sl.maps[i];
-@@ -369,9 +407,20 @@ static void SL_FrameDone( double now )
+@@ -369,9 +410,20 @@ static void SL_FrameDone( double now )
  		const double drawing = *sl.ref_drawing - sl.last_drawing;
  
  		sl.last_drawing = *sl.ref_drawing;
@@ -97,7 +100,7 @@ diff --git a/engine/platform/rpi/slow_rpi.c b/engine/platform/rpi/slow_rpi.c
  			sl.spent[RP_DRAWING] += drawing;
  		}
  	}
-@@ -499,6 +548,8 @@ void RPi_SlowFrameEnd( void )
+@@ -499,6 +551,8 @@ void RPi_SlowFrameEnd( void )
  		SL_FrameDone( now );
  
  	// (not in the middle of play for each slow frame)
@@ -106,7 +109,7 @@ diff --git a/engine/platform/rpi/slow_rpi.c b/engine/platform/rpi/slow_rpi.c
  	if( sl.unsaved && now - sl.written > ( sl.saved ? WRITE_EVERY : WRITE_FIRST ))
  		SL_Write();
  }
-@@ -521,6 +572,7 @@ void RPi_SlowFrameStart( void )
+@@ -521,6 +575,7 @@ void RPi_SlowFrameStart( void )
  void RPi_SlowShutdown( void )
  {
  	sl.ref_drawing = NULL;
