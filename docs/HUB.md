@@ -499,11 +499,14 @@ it. The cable goes before Wi-Fi. `/tmp/hub-net.log` and `/tmp/wifi.log` say what
 * **Wi-Fi** is off as it comes. Switched on, the driver is loaded and `wpa_supplicant` started, which
   `hub-settings` talks to (`wifi.c`). WPA2, WPA3 and open networks; not those with a user name
   (802.1X), nor WEP. DOOM's multiplayer uses it when no cable is plugged in.
-* **The Pi's Wi-Fi chip** (CYW43455, driver `brcmfmac`) can do the password's part of a connection itself, and offers it.
-  `wpa_supplicant` (since 2.11) then waits for the driver to say that this has worked. The driver does after connecting, but not
-  after the chip has changed to another access point by itself, from 2.4 to 5 GHz for example: 10 seconds later
-  `wpa_supplicant` ends the connection and starts over. So this is switched off (`etc/modprobe.d/hub.conf`), and
-  `wpa_supplicant` does it. Found in the sources of both; **to check** on the Pi.
+* **The Pi's Wi-Fi chip** (CYW43455, driver `brcmfmac`) offers three things that get in the way, all switched off as in Raspberry
+  Pi OS (`etc/modprobe.d/hub.conf`; theirs is `/usr/lib/modprobe.d/rpi-brcmfmac.conf`):
+  - *How busy each channel is.* `wpa_supplicant` asks after every search. The driver then listens on all 36 or so, 90 ms each;
+    meanwhile nothing connects, and `wpa_supplicant` answers nobody. The settings waited 2 seconds for it.
+  - *The password's part of a connection.* `wpa_supplicant` (since 2.11) then waits for the driver to say that it has worked. The
+    driver does after connecting, but not after the chip has changed to another access point: 10 seconds later the
+    connection is ended.
+  - *Changing to another access point by itself.*
 * **A network with WPA2 and WPA3** gets WPA2 first, which this chip is better at, and WPA3 if that doesn't work.
 * **`wifi-log.txt`** on HUBDATA says how it went: written when the hub is shut down with Wi-Fi on, and when connecting in the settings
   has failed. The signal, the channels, what the driver and `wpa_supplicant` said; no passwords, and of

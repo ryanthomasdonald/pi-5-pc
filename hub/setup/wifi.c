@@ -48,13 +48,18 @@ static int plug(int k)
     return fd;
 }
 
-/* One command, and its answer (without the line's end). -1: none, or "FAIL". */
+/* One command, and its answer (without the line's end). -1: none, or "FAIL".
+ * (It can take seconds: wpa_supplicant does one thing at a time, and waits for the driver.) */
 static int ask_on(int fd, const char *command, char *answer, size_t size)
 {
     struct pollfd p = { .fd = fd, .events = POLLIN };
-    if (fd < 0 || send(fd, command, strlen(command), 0) < 0)
+    if (fd < 0)
         return -1;
-    double until = seconds() + 2;
+    while (recv(fd, answer, size - 1, MSG_DONTWAIT) > 0)
+        ;                       /* (too late, to one that gave up waiting: not the answer to this) */
+    if (send(fd, command, strlen(command), 0) < 0)
+        return -1;
+    double until = seconds() + 8;
     for (;;) {
         if (poll(&p, 1, 200) > 0) {
             ssize_t n = recv(fd, answer, size - 1, 0);
