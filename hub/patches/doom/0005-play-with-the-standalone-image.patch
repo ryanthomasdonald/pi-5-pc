@@ -1,0 +1,67 @@
+Multiplayer: plays with the standalone Raspberry DOOM
+
+From raspberry-doom's 470d199 (v2.0.2). The lobby lets only the same version join,
+and took that from /etc/rdoom-version: in the hub's image that is DOOM's commit,
+which no standalone image has. It compares the version of the game itself now. Goes
+once games/doom is at v2.0.2.
+
+diff --git a/src/loader/lan.h b/src/loader/lan.h
+--- a/src/loader/lan.h
++++ b/src/loader/lan.h
+@@ -73,6 +73,13 @@ typedef struct {                /* a game heard */
+     double heard;
+ } lan_found;
+ 
++/* What the lobby compares: the last version in which the game or its network
++ * play changed (DOOM/linuxdoom-1.10 but for its i_*.c, or a protocol). Later
++ * ones play the same game, so they can play together; two that don't would
++ * drift apart, so the host refuses them. Raise it with such a change
++ * (scripts/release.sh reminds one). */
++#define LAN_GAME_VERSION "v2.0.1"
++
+ typedef enum { LAN_OFF, LAN_LOOKING, LAN_HOSTING, LAN_JOINING, LAN_JOINED,
+                LAN_STARTING,    /* host: waiting for everyone to confirm */
+                LAN_GO           /* start DOOM: me, nplayers, host_addr */
+diff --git a/src/loader/lobby.c b/src/loader/lobby.c
+--- a/src/loader/lobby.c
++++ b/src/loader/lobby.c
+@@ -82,19 +82,6 @@ static void machine_name(char *out, size_t n)
+         snprintf(out, n, "PC");
+ }
+ 
+-static void own_version(char *out, size_t n)
+-{
+-    const char *e = getenv("RDOOM_VERSION_FILE");
+-    FILE *f = fopen(e && *e ? e : "/etc/rdoom-version", "r");
+-    snprintf(out, n, "DEV");
+-    if (f) {
+-        char v[40];
+-        if (fscanf(f, "%39s", v) == 1)
+-            snprintf(out, n, "%s", v);
+-        fclose(f);
+-    }
+-}
+-
+ static int own_smooth(void)
+ {
+     int n;
+@@ -125,7 +112,8 @@ static void network(const char *what)
+ 
+ static int open_network(void)
+ {
+-    char name[24], version[40];
++    char name[24];
++    const char *v = getenv("RDOOM_LAN_VERSION");        /* (the tests: another) */
+     if (!B.up) {
+         network("up");
+         B.up = 1;
+@@ -133,8 +121,7 @@ static int open_network(void)
+     if (B.l.state != LAN_OFF)
+         return 0;
+     machine_name(name, sizeof(name));
+-    own_version(version, sizeof(version));
+-    return lan_open(&B.l, name, version);
++    return lan_open(&B.l, name, v && *v ? v : LAN_GAME_VERSION);
+ }
+ 
+ /* ---------------------------------------------------------------- the maps */

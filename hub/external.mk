@@ -33,6 +33,7 @@ endef
 
 define HUB_PATCH_DOOM_LOADER
 	$(call hub-patch,RDOOM_LOADER,2,doom/0001-menu-quit-to-the-hub.patch,loader/loader.c)
+	$(call hub-patch,RDOOM_LOADER,2,doom/0005-play-with-the-standalone-image.patch,loader/lan.h loader/lobby.c)
 endef
 RDOOM_LOADER_POST_RSYNC_HOOKS += HUB_PATCH_DOOM_LOADER
 

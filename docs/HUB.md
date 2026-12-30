@@ -129,6 +129,10 @@ keep working as images of their own.
 * **DOOM and Quake switch the network on for multiplayer, and off after it** (`rdoom-net`, `rquake-net`), as
   their own release images have none. Here it is the hub's and stays: they only add an address, for
   two Pis with nothing but a cable.
+* **DOOM's multiplayer plays with the standalone Raspberry DOOM from v2.0.1 on** (`0005-play-with-the-standalone-image.patch`, from its
+  v2.0.2). The lobby lets only the same version join, and the hub's image gave DOOM's commit as its version, which no other image has.
+  Both now compare the version of the game itself. On a PC, the hub's DOOM and v2.0.2 host each other, two and four players, and every
+  tic of the game is the same on all of them. The patch goes when the hub moves to v2.0.2.
 * Each game is pinned to its `main`, since 29 December 2026 with the mouse fix in all three and Quake's
   multiplayer. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,
   build, commit. If a patch in `hub/patches` doesn't fit any more, the build stops there.
