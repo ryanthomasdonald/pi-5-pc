@@ -7,7 +7,7 @@ include $(sort $(wildcard $(BR2_EXTERNAL_PI_HUB_PATH)/package/*/*.mk))
 # game goes (common/hub_status.h), Quake and Half-Life have HD sizes, and the Pi's
 # display chip shows Quake's and DOOM's pictures as well (common/hub_chip.h). Quake
 # is drawn on all cores (patches/quake/r_jobs.c). Half-Life doesn't stop for bullet
-# marks any more, and its menus only draw what changed.
+# marks any more, its menus only draw what changed, and their letters are smooth.
 #
 # (Buildroot leaves files that are newer than the original: on a rebuild those are the
 # patched ones, so the originals come first.)

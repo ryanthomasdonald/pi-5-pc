@@ -291,8 +291,10 @@ What those logs led to (`hub/patches/half-life/0004-marks-and-menus.patch`):
   marks are loaded with the level.
 * **The menus were drawn anew 60 times a second**, all of the screen. The display's three buffers still have what was drawn
   in them, so each strip of 32 lines has a number for all that is in it, and is left alone when that is
-  there already. What is hidden behind something else, and the transparent borders of pictures, are left out as well. On a PC
-  a menu takes 0.1 to 0.6 ms instead of 1.1 to 1.7. The pictures are the same.
+  there already. What is hidden behind something else, and the transparent borders of pictures, are left out as well. On a PC,
+  drawing a menu takes 0.6 ms instead of 0.9 to 1.5. The pictures are the same.
+* **The yellow menu entries had steps.** They are pictures of 156x26 pixels, 389 wide on a screen of 1920x1200, and were made
+  larger with hard edges. Pictures that get larger are smooth now, once: the result is kept.
 * **Left as it is: being thrown to Xen in the cascade**, half a second at 17 to 18 ms. Lightning covers the screen up to
   2.2 times there. By the time it takes, a Pi 5 waits for its memory then, not for the arithmetic.
 
