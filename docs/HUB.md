@@ -331,6 +331,11 @@ they were gone, and something else could be there: with the first new weapon, or
 for its cross, or the pain's red triangle for a 1, and the sight was missing. Now they stay, they are all loaded with
 the level, and none is drawn without a look at its name.
 
+**The HUD's 3 and 7, and the menu's cursor** (`0007-digits-and-cursor.patch`). In Half-Life's own pictures the 3 and the 7 are one row
+lower than the other digits, in all sizes but the smallest. They are moved up when they are loaded; the files stay as they
+are. The cursor was a picture of 12x19 pixels, and enlarging it left black dots around the edge: now it is made in the size it
+has on the screen.
+
 **Saves from Steam** (`hub/patches/rhl-gamecode`). The original game saves crates, barrels, rocks and the chargers on the walls
 with a part less than the free game code expects, which then read nothing at all of them: everything broke like glass, had
 nothing in it, and the chargers were empty. Now a missing part is no reason to stop. A save that went through
@@ -463,8 +468,8 @@ Each ends with something to try.
    power cut, forgotten, switched off. A cable with a pretend router: its address, a fixed one, the clock.
    The fans through the kernel's real drivers on pretend pins (`emulate.py --fans`), from 39 to 76 degrees,
    PWM ones in the case as well; their overlay merges into both Pi 5 device trees. **On a real Pi 5 (30 December
-   2026, in the case): Wi-Fi, WPA2 at 5 GHz, once its chip was set as in Raspberry Pi OS ("Network", below).** Not tried yet:
-   the real fans and lights.*
+   2026, in the case): the front screen, the lights, both fans and the power button; and Wi-Fi, WPA2 at 5 GHz, once its chip was
+   set as in Raspberry Pi OS ("Network", below).***
 6. **HD.** Quake and Half-Life in the screen's own resolution, at 60 frames a second.
    *Built: the sizes, true widescreen in Quake, the display chip for all three, 4K screens at 1080p, and Quake drawn on
    all four cores. On a PC, all 38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error. Quake's
