@@ -7,7 +7,8 @@ include $(sort $(wildcard $(BR2_EXTERNAL_PI_HUB_PATH)/package/*/*.mk))
 # game goes (common/hub_status.h), Quake and Half-Life have HD sizes, and the Pi's
 # display chip shows Quake's and DOOM's pictures as well (common/hub_chip.h). Quake
 # is drawn on all cores (patches/quake/r_jobs.c), in 32-bit colour. Half-Life doesn't stop for bullet
-# marks any more, its menus only draw what changed, and their letters are smooth.
+# marks any more, its menus only draw what changed, their letters are smooth, and what
+# glows or fades is drawn strip by strip, in the cores' own caches.
 #
 # (Buildroot leaves files that are newer than the original: on a rebuild those are the
 # patched ones, so the originals come first.)
@@ -71,6 +72,8 @@ define HUB_PATCH_HALF_LIFE
 	$(call hub-patch,RHL_ENGINE,1,half-life/0004-marks-and-menus.patch,\
 		engine/client/cl_tent.c filesystem/dir.c ref/soft/r_draw.c ref/soft/r_glblit.c \
 		ref/soft/r_image.c ref/soft/r_local.h ref/soft/r_spans.c)
+	$(call hub-patch,RHL_ENGINE,1,half-life/0005-strips.patch,\
+		engine/platform/rpi/slow_rpi.c ref/soft/r_main.c ref/soft/r_misc.c)
 	cp $(HUB_STATUS_H) $(@D)/engine/platform/rpi/
 endef
 RHL_ENGINE_POST_RSYNC_HOOKS += HUB_PATCH_HALF_LIFE

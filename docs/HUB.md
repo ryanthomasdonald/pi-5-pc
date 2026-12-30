@@ -280,7 +280,8 @@ at one end, black at the other). Textures, water, sky, fire and what glows are i
 * **Options > Video Options, C** switches to "Classic (256)" and back (`vid_colors 8` or `32` in the console).
 * Classic is exactly the old picture: with it, every frame of the three demos and of all 38 maps is the same.
 * It costs memory, not looks: the frame and the lit textures take twice as much, and Quake reserves 128 MB, not 64.
-  On a PC a 1920x1200 frame takes 3.4 ms instead of 2.8.
+  A 1920x1200 frame takes 6.7 to 6.9 ms on a Pi 5 instead of 5.7 to 6.0: 3 of 40,298 frames were over 16.7 ms, one at
+  the start of a level and two while saving from the menu, which waits for the card.
 * Screenshots (F12) have all the colours too.
 
 **Blood, sparks and smoke in Quake have their right size** (`0005-particles.patch`). id's code doubled them with every
@@ -313,9 +314,16 @@ colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames ov
   drawing a menu takes 0.6 ms instead of 0.9 to 1.5. The pictures are the same.
 * **The yellow menu entries had steps.** They are pictures of 156x26 pixels, 389 wide on a screen of 1920x1200, and were made
   larger with hard edges. Pictures that get larger are smooth now, once: the result is kept.
-* **Left as it is: being thrown to Xen in the cascade**, half a second at 17 to 18 ms. Lightning covers the screen up to
-  2.2 times there. By the time it takes, a Pi 5 waits for its memory then, not for the arithmetic. The second and a
-  half after coming back is the same: the picture fades in, and that alone is 7.5 ms (about 50 frames at 17 to 18 ms).
+* **Lightning, smoke and fades** (`0005-strips.patch`) read what is there already, and add to it. The world went to the memory
+  first, everything over it read it back, and so did a fade. In the cascade that was 9 MB a frame, and a fade over all of
+  the screen took 7 ms on a Pi 5. Now a strip of 16 lines that has much over it waits a moment, and is then drawn completely in
+  one core's own cache: walls, monsters, lightning, the HUD, the fade. Then it is written out, once. Strips with
+  little over them (as the last frame had it) are drawn early, as before. In the cascade nothing is read back any more, in
+  ordinary play a tenth of what it was. The pictures are the same: 626,837 strips on 62 maps were drawn both ways. On a PC
+  it makes no difference, so what it does on a Pi isn't known yet. Before: 17 to 20 ms for half a second when thrown to Xen,
+  17 to 18 ms for a second and a half after coming back.
+* `slow-frames.txt` has a new line at the top: how long it takes to read a megabyte of the picture, and of other
+  memory. They should be about the same. "drawing" has the HUD in it now when it is drawn together with the view.
 
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
@@ -436,8 +444,8 @@ Each ends with something to try.
    all four cores. On a PC, all 38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error. Quake's
    older sizes look as before, pixel for pixel; and every frame of its three demos, and of a look around all of its maps, is the
    same from four cores as from one, with nothing for GCC's thread checker to find. **On a real Pi 5: Half-Life in 1920x1080 at 60,
-   with a few slow frames in the cascade, and Quake in 1920x1200 without one ("The picture", above).** Not measured
-   yet: Quake in 32-bit colour.*
+   with a few slow frames in the cascade, and Quake in 1920x1200 and 32-bit colour without one in play ("The
+   picture", above).** Not measured yet: Half-Life's lightning and fades, strip by strip.*
 7. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 
