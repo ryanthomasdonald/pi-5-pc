@@ -337,6 +337,19 @@ nothing in it, and the chargers were empty. Now a missing part is no reason to s
 here before has lost what things are made of, so for glass the game asks the map. All 72 saves at hand, 1,086 things
 that can be broken, are as the maps have them.
 
+**Scenes** (`hub/patches/rhl-gamecode`, `0002`). A scientist hangs at a vent (c1a1b) and is pulled in when the player comes. If
+the houndeye below attacked first, its blast hit him too, his scene was over, and he hung there motionless while the rest went on
+without him. That is so in the original game: such a monster may be marked "not to be interrupted", and of nine who hang
+in the air for a scene, he is the only one without the mark. Now nobody who waits for a scene feels a blow that a monster meant for
+somebody else, and who hangs in the air stays in his scene. A save in which he had been let go already is mended when the
+scene begins. And two soldiers run out of their vehicle in the hangar (c2a5f) again, instead of standing in it.
+
+All 544 scenes and spoken lines that start by name, in all maps, were started one by one on a PC, and those that need more by their triggers,
+with their actors brought to them, or with the wall broken that is in their way. What didn't play is as the
+maps have it: an actor who doesn't exist, a man who runs into a mine, or a way that isn't there. One stray blow
+ended 64 scenes before, and now one: the G-Man's, whom nothing attacks where he stands. The 78 scenes that wait for the
+player were also saved and loaded first.
+
 Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
 display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
 
