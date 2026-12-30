@@ -462,7 +462,7 @@ Each ends with something to try.
    WPA3, a wrong password, a name and a password with special characters, connected again after a
    power cut, forgotten, switched off. A cable with a pretend router: its address, a fixed one, the clock.
    The fans through the kernel's real drivers on pretend pins (`emulate.py --fans`), from 39 to 76 degrees,
-   PWM ones in the case as well; their overlay merges into both Pi 5 device trees. **On a real Pi 5 (31 December
+   PWM ones in the case as well; their overlay merges into both Pi 5 device trees. **On a real Pi 5 (30 December
    2026, in the case): Wi-Fi, WPA2 at 5 GHz, once its chip was set as in Raspberry Pi OS ("Network", below).** Not tried yet:
    the real fans and lights.*
 6. **HD.** Quake and Half-Life in the screen's own resolution, at 60 frames a second.
