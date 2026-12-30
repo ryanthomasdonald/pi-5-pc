@@ -100,7 +100,7 @@ hub/menu/                          the menu on the TV
 hub/setup/                         the pages about drives, and what does the work; the settings
 hub/panel/                         the front of the case: screen, lights, fans, power button
 hub/common/                        what several of them need: the font, settings, sensors
-hub/patches/                       the hub's changes to the games
+hub/patches/                       the hub's changes to the games, and one to the kernel
 hub/test/                          boots the image in an emulator
 games/doom, quake, half-life       the games' repositories, as submodules
 ```
@@ -117,8 +117,8 @@ keep working as images of their own.
 * **`post-build.sh` adds what each game's image adds** around its packages: launchers, versions,
   DOOM's shareware episode and soundfont.
 * **`hub/patches` has the little that is changed in them**, all of it harmless on their own cards
-  and better off in their own repositories: DOOM's menu gets a "Quit", as it had no way out; and all
-  three tell the panel how the game goes. (Half-Life's health and ammo are its game code's business:
+  and better off in their own repositories: DOOM's menu gets a "Quit", as it had no way out; all
+  three tell the panel how the game goes; and the HD sizes and the display chip ("The picture", below). (Half-Life's health and ammo are its game code's business:
   the engine reads them from the messages to the HUD.)
 * **For all three**: Half-Life's setting for the mouse (`usbhid.mousepoll=1`), and its safer loading
   of drivers at start-up. (Half-Life's own image doesn't have the second: its
@@ -235,6 +235,39 @@ here and to the SSD, it is mounted without (`quick_drive` in `disks.sh`).
 **The SSD**: a Samsung 980, 1 TB. SunFounder has that model and size on its list of ones that work.
 PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
 
+## The picture
+
+**The TV or monitor runs at its own resolution, but a 4K one at 1080p.** The games are drawn by the Pi's CPU, in
+1920x1200 at most, so 4K would only be more to send. A small kernel patch does it
+(`hub/patches/linux`): of a 4K screen it calls 1080p the preferred mode (1920x1200 for 3840x2400), and the text console, the menu
+and the games all pick that one. So the screen never changes modes on the way.
+
+**The sizes a game can have:**
+
+| | 4:3 | The screen's shape |
+|---|---|---|
+| DOOM | 320x200, or "High" 640x400 | |
+| Quake | 320x200 to 1600x1200 | 960x540, 1280x720, 1600x900, 1920x1080 |
+| Half-Life | 320x240 to 1600x1200 | 640x360, 960x540, 1280x720, 1600x900, 1920x1080 |
+
+On a 16:10 screen the last column is 640x400, 960x600, 1280x800, 1600x1000, 1920x1200, and a size
+saved on one kind of screen becomes the same width on the other. The first time, Quake and Half-Life take half
+the screen each way (960x540, 960x600), which is an exact 2x. In Quake's wide sizes one sees more at the
+sides; "fov" still means what it does in 4:3.
+
+**Who enlarges it.** The Pi's display chip can, while it sends the picture to the screen: then only the
+game's own pixels are written, and no core works on it. Half-Life came with that; `hub/common/hub_chip.h`
+brings it to Quake and DOOM. By whole numbers its picture is the same, bit for bit, as the one the CPU
+makes (320x200 on 1920x1200: 5 times across, 6 times down). In between it smooths, which suits Quake and Half-Life but not
+DOOM's large pixels: there the CPU still does it. In a game's own size on the screen (1920x1200 on
+1920x1200) there is nothing to enlarge, and drawing is all that counts.
+
+The statistics say which it was: PRESENT is "HARDWARE" with the chip. If it isn't wanted: `RQUAKE_HW_SCALE=0` in
+`Quake/rquake.env`, `RDOOM_HW_SCALE=0` in `DOOM/rdoom.env`, `RHL_HW_SCALE=0` in `Half-Life/rhl.env`.
+
+Checked without a Pi: the emulator with a 4K, a 1440p and a 1920x1200 screen; and `hub/test/fakedrm.c`, a pretend
+display that is linked with a game on a PC instead of libdrm, and enlarges pictures as the chip is told to.
+
 ## The front of the case
 
 `hub/panel` is one program for screen, lights, fans and power button. Each part may be missing.
@@ -346,7 +379,12 @@ Each ends with something to try.
    The fans through the kernel's real drivers on pretend pins (`emulate.py --fans`), from 39 to 76 degrees,
    PWM ones in the case as well; their overlay merges into both Pi 5 device trees. Not tried yet: the Pi's
    own Wi-Fi chip, and the real fans and lights.*
-6. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
+6. **HD.** Quake and Half-Life in the screen's own resolution, at 60 frames a second.
+   *Started: the sizes, true widescreen in Quake, the display chip for all three, 4K screens at 1080p. On a PC, all
+   38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error, and Quake's older sizes look
+   as before, pixel for pixel. Not measured yet: how fast that is on a Pi 5. Quake draws on one core, so
+   it will need the others for this.*
+7. **Then:** updates that fall back to the old system if the new one doesn't start (the Pi's
    `tryboot`), a file share, a remote control, Opposing Force and Blue Shift.
 
 ## Settings

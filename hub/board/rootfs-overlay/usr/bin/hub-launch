@@ -24,6 +24,8 @@ export HUB_STATUS=/run/hub/status
 
 export RDOOM_HUB=1		# (DOOM's menu gets a Quit)
 export RDOOM_DATA=$DATA/DOOM RDOOM_DATA_DRIVE=$DATA RQUAKE_GAME_DIR=/boot RHL_GAME_DIR=/boot
+# (settings their launchers don't know: exported already, what the game's file says gets through)
+export RDOOM_HW_SCALE='' RQUAKE_HW_SCALE=''
 # The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (Or see sound() below.)
 export RQUAKE_AUDIO_CARD=auto RHL_AUDIO_CARD=auto
 

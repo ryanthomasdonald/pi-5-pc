@@ -1,0 +1,139 @@
+diff --git a/i_video_rdoom.c b/i_video_rdoom.c
+--- a/i_video_rdoom.c
++++ b/i_video_rdoom.c
+@@ -110,7 +110,8 @@ static void I_VideoLines (const rv_info* info)
+ 	  info->filtered ? "BLENDED" : "INTEGER");
+     LINE ("IMAGE", white, "%dX%d AT %d,%d", info->img_w, info->img_h,
+ 	  info->off_x, info->off_y);
+-    LINE ("PRESENT", white, "%s, %s", t.buffered ? "BUFFERED" : "DIRECT",
++    LINE ("PRESENT", white, "%s, %s",
++	  info->hardware ? "HARDWARE" : t.buffered ? "BUFFERED" : "DIRECT",
+ 	  info->vsync ? "VSYNC" : "NO VSYNC");
+ #undef LINE
+     rst_set_video (l, n);
+diff --git a/platform/scale.c b/platform/scale.c
+--- a/platform/scale.c
++++ b/platform/scale.c
+@@ -817,3 +817,32 @@ void rs_blit(const rs_scaler *s, uint32_t *dst, size_t pitch,
+     blit_args a = { dst, pitch, src, pal, NULL, lin };
+     blit(s, &a);
+ }
++
++/* ------------------------------------------------------- for hub_chip.h */
++
++/* The frame as it is, in true colour, in bands. */
++static void expand_band(const rs_scaler *s, int b, int nb, const blit_args *a)
++{
++    int y0, y1;
++    band(s->src_h, b, nb, &y0, &y1);
++    for (int y = y0; y < y1; y++) {
++        const uint8_t *p = a->src8 + (size_t)y * s->src_w;
++        uint32_t *d = (uint32_t *)(void *)((uint8_t *)a->dst + (size_t)y * a->pitch);
++        int x = 0;
++        for (; x + 4 <= s->src_w; x += 4) {     /* (few, large stores: the memory isn't cached) */
++            const uint32_t four[4] = { a->pal[p[x]], a->pal[p[x + 1]], a->pal[p[x + 2]], a->pal[p[x + 3]] };
++            memcpy(d + x, four, sizeof(four));
++        }
++        for (; x < s->src_w; x++)
++            d[x] = a->pal[p[x]];
++    }
++}
++
++void rs_expand(const rs_scaler *s, uint32_t *dst, size_t pitch, const uint8_t *src, const uint32_t pal[256])
++{
++    blit_args a = { .dst = dst, .pitch = pitch, .src8 = src, .pal = pal };
++    if (s->src_w * s->src_h < 100000)   /* (waking the others would take longer) */
++        expand_band(s, 0, 1, &a);
++    else
++        run_bands(s, expand_band, &a);
++}
+diff --git a/platform/scale.h b/platform/scale.h
+--- a/platform/scale.h
++++ b/platform/scale.h
+@@ -135,4 +135,8 @@ double rs_helper_cpu(void);
+ void rs_blit32(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
+                const uint32_t *src);
+ 
++/* The frame as it is, src_w x src_h, in true colour (hub_chip.h). */
++void rs_expand(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
++               const uint8_t *src, const uint32_t pal[256]);
++
+ #endif
+diff --git a/platform/video.h b/platform/video.h
+--- a/platform/video.h
++++ b/platform/video.h
+@@ -36,6 +36,7 @@ typedef struct {
+     int modes;                 /* modes the display offers */
+     int vsync;
+     char monitor[16];          /* its name, from its EDID ("" unknown) */
++    int hardware;              /* the display chip does the scaling (hub_chip.h) */
+ } rv_info;
+ 
+ /* Fills in defaults, then applies the environment overrides
+diff --git a/platform/video_drm.c b/platform/video_drm.c
+--- a/platform/video_drm.c
++++ b/platform/video_drm.c
+@@ -275,6 +275,12 @@ static void destroy_buf(dumb_buf *b)
+     memset(b, 0, sizeof(*b));
+ }
+ 
++/* (2: by a whole number, which 320x200 is on 1920x1200: 5 times and 6 times. Any other the chip
++ * smooths, and DOOM's large pixels are better off with scale.c, which keeps their edges.) */
++#define CHIP_ENV "RDOOM_HW_SCALE"
++#define CHIP_WANTED 2
++#include "hub_chip.h"
++
+ int rv_init(const rv_config *cfg)
+ {
+     /* At boot the display driver may still be probing: on a Pi 4 the 3D
+@@ -352,6 +358,7 @@ int rv_init(const rv_config *cfg)
+     }
+     V.back = 1;
+     V.vsync = cfg->vsync;
++    chip_setup();
+ 
+     /* Greyscale until the game installs a real palette. */
+     for (int i = 0; i < 256; i++)
+@@ -383,6 +390,7 @@ void rv_get_info(rv_info *info)
+     info->preferred = (V.mode.type & DRM_MODE_TYPE_PREFERRED) != 0;
+     info->modes = V.modes;
+     info->vsync = V.vsync;
++    info->hardware = CHIP.on;
+     snprintf(info->monitor, sizeof(info->monitor), "%s", V.monitor);
+ }
+ 
+@@ -527,12 +535,15 @@ void rv_present(const uint8_t *src)
+     wait_flip();
+     double t1 = now_s();
+     dumb_buf *b = &V.buf[V.back];
+-    rs_blit(&V.sc, b->map, b->pitch, src, V.pal);
++    const int chip = chip_present(src, NULL) == 0;
++    if (!chip)
++        rs_blit(&V.sc, b->map, b->pitch, src, V.pal);
+     pthread_mutex_lock(&T_lock);
+     T.wait_present += t1 - t0;
+     T.scale += now_s() - t1;
+     pthread_mutex_unlock(&T_lock);
+-    flip(b);
++    if (!chip)
++        flip(b);
+ }
+ 
+ void rv_present32(const uint32_t *src)
+@@ -541,6 +552,8 @@ void rv_present32(const uint32_t *src)
+         return;
+     pq_drain();         /* (buffered: the presenter's frame first) */
+     wait_flip();
++    if (chip_present(NULL, src) == 0)
++        return;
+     dumb_buf *b = &V.buf[V.back];
+     rs_blit32(&V.sc, b->map, b->pitch, src);
+     flip(b);
+@@ -566,6 +579,7 @@ void rv_shutdown(void)
+     pq_stop();
+     V.buffered = 0;
+     wait_flip();
++    chip_stop();
+     if (V.saved_crtc) {
+         drmModeSetCrtc(V.fd, V.saved_crtc->crtc_id, V.saved_crtc->buffer_id,
+                        V.saved_crtc->x, V.saved_crtc->y, &V.conn_id, 1,
