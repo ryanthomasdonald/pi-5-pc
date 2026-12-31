@@ -394,7 +394,7 @@ display that is linked with a game on a PC instead of libdrm, and enlarges pictu
   health, and it shows when he is hit.
 * **Such screens burn in**: it is dimmed after a minute without a change, and dark after ten in
   the menu.
-* **The clock** is set from the internet, once, when there is a network. The Pi keeps it as long as
+* **The clock** shows 24 hours, or 12 with AM and PM ("Settings", Clock). It is set from the internet, once, when there is a network. The Pi keeps it as long as
   it has power, or a battery in the case's holder.
 * **Fans**: `fans.c`. Once a second it looks at the processor's temperature, and the SSD's, and sets
   the cooler's fan to any speed between: up quickly, down slowly, off when it is cool. The case's go on
@@ -510,11 +510,24 @@ the page. There it is `hub.env`, which can be edited on a PC as well and explain
 | Page | What can be set |
 |---|---|
 | **Cooling** | The cooler's fan: by temperature (where it starts, where it is at full speed, its slowest), or one speed. The case's: which kind they are; by temperature, on, off, or, for PWM fans, one speed. Whether the SSD counts. The temperatures and speeds of now. |
-| **Lights** | Brightness; the game's colour, still, breathing, flowing, rainbow, or the temperature; the colour of all or of each one, also mixed; speed; whether they move, hold still or go dark in a game; the flash when hurt; how many (RGB OUT). |
+| **Lights** | Brightness; the game's colour, still, breathing, flowing, rainbow, or the temperature; the colour of all or of each one, from a list or one of six of one's own ("User 1" to "User 6"); speed; whether they move, hold still or go dark in a game; the flash when hurt; how many (RGB OUT). |
 | **Front screen** | On, brightness, upside down, what it shows in a game, when it goes dark, degrees C or F, how long the power button is held. |
 | **Network** | Cable and Wi-Fi: on, address (from the router, or fixed). Wi-Fi: which network, the country. The hub's name; SSH and its password. |
 | **Sound** | A USB sound card if there is one, else HDMI; or always one of them. For all three games. |
-| **Clock** | Time zone, set from the internet. |
+| **Mouse** | How fast the pointer is in the hub's menus, left-handed. It says how often the mouse reports. |
+| **Clock** | Time zone, 24 or 12 hours (AM/PM), set from the internet. |
+
+**Colours of one's own.** Six, each with red, green and blue from 0 to 255: typed, one by one with the arrow keys, or
+with the mouse. While one is open all four lights of the case show it, whatever they show otherwise. A light that is set to
+"User 3" changes when User 3 does. (The lights' brightness counts as well, 40% as they come: 255 is as bright as that allows.)
+In `hub.env`: `HUB_LIGHTS_USER_3=20c0ff`, and `user3` where a colour goes.
+
+**The mouse** works in the menu, the settings and the pages for drives (`menu/pointer.c`). What it points at is lit, a
+click is Enter, the right button (or the one for "back") Escape; it drags the colours and the lists' scroll bar, holds the small
+arrows for more, and the wheel turns lists. A key hides the pointer, and moving brings it back, where it was, from one page and
+program to the next. Without a pointer the wheel and a click work as before. It comes through the games' own input layer: the
+kernel asks the mouse every millisecond (`usbhid.mousepoll=1`; again after a game with another rate), all that it did since the
+last picture counts, and the picture is shown at the next refresh. While only the pointer moves, only the pointer is drawn anew.
 
 What can't be set: the LEDs in the case's fans. On the base Pironman 5 they have no wire of their own,
 and are lit while the fan runs.

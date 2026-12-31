@@ -42,7 +42,8 @@ void lights_settings(lights *l)
     static const char *const games[] = { "still", "moving", "off", NULL };
     int percent = setting_int("HUB_LIGHTS", 40), n = setting_int("HUB_LIGHTS_COUNT", LIGHTS_CASE);
     int speed = setting_int("HUB_LIGHTS_SPEED", 50);
-    colour all = light_colour(setting_of("HUB_LIGHTS_COLOR", NULL), (colour){ 1, 0.42f, 0 });
+    colour all = light_colour(setting_colour(setting_of("HUB_LIGHTS_COLOR", NULL)), (colour){ 1, 0.42f, 0 });
+    const char *trying = setting_of("HUB_LIGHTS_TRY", NULL);
     l->strength = (percent < 0 ? 0 : percent > 100 ? 100 : percent) / 100.0f;
     l->n = n < 1 ? 1 : n > LIGHTS_MOST ? LIGHTS_MOST : n;
     l->style = one_of(setting_of("HUB_LIGHTS_STYLE", ""), styles, L_GAME);
@@ -52,8 +53,9 @@ void lights_settings(lights *l)
     for (int i = 0; i < LIGHTS_CASE; i++) {
         char name[24];
         snprintf(name, sizeof(name), "HUB_LIGHT_%d", i + 1);
-        l->own[i] = light_colour(setting_of(name, NULL), all);
+        l->own[i] = light_colour(trying ? trying : setting_colour(setting_of(name, NULL)), all);
     }
+    l->trying = trying != NULL;
     l->known = 0;
 }
 
@@ -92,7 +94,7 @@ void lights_set(lights *l, light_when when, colour theme, float warm, float dt)
         colour c = l->own[i % LIGHTS_CASE];
         float breath = moves ? 1 - 0.6f * (0.5f + 0.5f * sinf(l->phase * 1.6f - (float)i * 0.7f)) : 1;
         float k = 1;
-        switch (l->style) {
+        switch (l->trying ? L_STILL : l->style) {
         case L_GAME: c = theme; k = breath; break;
         case L_STILL: break;
         case L_BREATHE: k = breath; break;

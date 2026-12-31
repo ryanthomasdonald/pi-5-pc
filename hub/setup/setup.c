@@ -22,7 +22,9 @@
 #define _GNU_SOURCE
 #include "font.h"
 #include "input.h"
+#include "pointer.h"
 #include "screen.h"
+#include "settings.h"
 #include "video.h"
 
 #include <errno.h>
@@ -213,17 +215,19 @@ static void finish(void)
 
 /* ---- the page ---- */
 
-static int button(int x, const char *s, int lit)
+static int button(int x, const char *s, int which)
 {
-    int w = font_width(s) * 3 + 36;
+    int w = font_width(s) * 3 + 36, lit = S.lit == which;
     box(x, H - 82, w, 38, lit ? BLUE : GREY, lit ? 0.9f : 0.25f);
     text(x + w / 2, H - 70, 3, s, lit ? DARK : LIGHT, 1);
+    spot(x, H - 82, w, 38, which, 0);
     return w;
 }
 
 static void draw(double t, float bright)
 {
     clear();
+    spots_clear();
     glow(76, 70, BLUE, 0.7f);
     text(W / 2, 60, 5, S.title, WHITE, 1);
     int y = 150 + (H - 540) / 3;
@@ -245,11 +249,12 @@ static void draw(double t, float bright)
             text(W / 2, y + i * LINE_H, 2, S.line[i].text, S.line[i].warn ? RED : LIGHT, 1);
         int w = font_width(S.out) * 3 + 36, w2 = S.asks ? font_width(S.yes) * 3 + 36 + 40 : 0;
         int x = (W - w - w2) / 2;
-        button(x, S.out, S.lit == 0);
+        button(x, S.out, 0);
         if (S.asks)
-            button(x + w + 40, S.yes, S.lit == 1);
+            button(x + w + 40, S.yes, 1);
     }
     fade(bright);
+    pointer_draw(bright);
 }
 
 int main(int argc, char **argv)
@@ -269,6 +274,8 @@ int main(int argc, char **argv)
         return 1;
     }
     ri_init();
+    settings_read(setting("HUB_ENV", SETTINGS_NOW));
+    pointer_open();
     S.at = LOOKING;
     tell();
     if (start("look"))
@@ -281,8 +288,17 @@ int main(int argc, char **argv)
         double t = now();
         rv_wait_ready();
         while (ri_poll(&ev)) {
-            int key = ev.type == RI_KEY_DOWN ? ev.code : 0;
+            int key = ev.type == RI_KEY_DOWN ? ev.code : 0, part;
             int busy = S.at == LOOKING || S.at == RUNNING;
+            pointer_what mouse = pointer_event(&ev);
+            if (!busy && !leave && (mouse == P_MOVED || mouse == P_PRESSED)) {
+                int over = pointer_spot(&part);
+                if (over >= 0 && over != S.lit)
+                    S.lit = over, changed = 1;
+                /* (only on a button: this one may erase a drive) */
+                key = mouse == P_PRESSED && over >= 0 ? KEY_ENTER : 0;
+            } else if (mouse == P_BACK)
+                key = KEY_ESC;
             if (busy || leave || !key)
                 continue;       /* (whatever is pressed meanwhile doesn't count) */
             changed = 1;
@@ -325,7 +341,11 @@ int main(int argc, char **argv)
             changed = 1, blinked = t;
         static float was = -1;
         if (!changed && bright == was && !always) {
-            usleep(15000);
+            if (pointer_moved()) {
+                pointer_redraw();
+                rv_present32(fb);
+            } else
+                usleep(4000);
             continue;
         }
         draw(t, bright);
@@ -336,6 +356,7 @@ int main(int argc, char **argv)
             break;
     }
     finish();
+    pointer_close();
     ri_shutdown();
     rv_shutdown();
     return stop ? 1 : 0;

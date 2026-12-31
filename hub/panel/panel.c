@@ -355,6 +355,7 @@ static void read_settings(void)
     in_games = setting_of("HUB_SCREEN_GAMES", "game");
     P.in_games = !strcmp(in_games, "machine") ? 1 : !strcmp(in_games, "clock") ? 2 : 0;
     P.state.fahrenheit = !strcmp(setting_of("HUB_TEMPERATURE", "C"), "F");
+    P.state.twelve = setting_int("HUB_CLOCK_12", 0);
     P.hold_s = setting_int("HUB_HOLD_MS", 2000) / 1000.0;
     zone = setting_of("HUB_TZ", "UTC0");
     setenv("TZ", zone, 1);

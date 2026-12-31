@@ -56,7 +56,13 @@ static void playing(frame *f, const hub_state *s, int x, const char *name, const
 static void home(frame *f, const hub_state *s)
 {
     char t[48];
-    if (s->clock[0])
+    if (s->clock[0] && s->half[0]) {    /* (AM or PM beside it, small, on its line) */
+        int w = fr_text_width(4, s->clock), x = (FW - w - 5 - fr_text_width(2, s->half)) / 2, sc = 2;
+        if (x < 4)
+            sc = 1, x = (FW - w - 5 - fr_text_width(1, s->half)) / 2;
+        fr_text(f, x, 14, 4, s->clock, 1);
+        fr_text(f, x + w + 5, 34 - 5 * sc, sc, s->half, 1);
+    } else if (s->clock[0])
         fr_text_centre(f, 64, 14, 4, s->clock);
     else
         fr_text_centre(f, 64, 16, 3, "PI HUB");

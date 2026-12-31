@@ -8,6 +8,10 @@ STEPS, separated by ";":
     wait S            seconds
     until TEXT        until the serial console says this (120 s at most)
     key K [N]         press a key (QEMU's names: up, down, ret, esc, y...), N times
+    mouse DX DY       move the mouse, in its own steps
+    click [right]     press its button and let it go
+    hold, let go      ...or only one of them
+    wheel N           above 0: up
     sh COMMAND        run it on the serial console, as root (development image)
     shot NAME         a picture of the screen: OUTPUT/NAME.ppm
     front NAME        a picture of the case's front screen: OUTPUT/NAME.pgm, and what the four
@@ -194,7 +198,7 @@ class Machine:
 
 
 m, failed = Machine(), 0
-for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|sh|shot|front|power|off|boot|plug|unplug)\b|\s*$)", a.steps))):
+for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key|mouse|click|hold|let|wheel|sh|shot|front|power|off|boot|plug|unplug)\b|\s*$)", a.steps))):
     what, _, rest = step.partition(" ")
     if what == "wait":
         m.listen(float(rest))
@@ -208,6 +212,24 @@ for step in filter(None, (s.strip() for s in re.split(r";(?=\s*(?:wait|until|key
         for _ in range(int(times or 1)):
             m.tell(f"sendkey {name} 80")
             m.listen(0.4)
+    elif what == "mouse":               # (as a hand does it: a bit at a time)
+        dx, dy = map(int, rest.split())
+        n = max(1, (max(abs(dx), abs(dy)) + 39) // 40)
+        for i in range(n):
+            m.tell(f"mouse_move {dx * (i + 1) // n - dx * i // n} {dy * (i + 1) // n - dy * i // n}")
+        m.listen(0.3)
+    elif what == "click":
+        m.tell(f"mouse_button {2 if rest == 'right' else 1}")
+        m.listen(0.1)
+        m.tell("mouse_button 0")
+        m.listen(0.4)
+    elif what in ("hold", "let"):
+        m.tell(f"mouse_button {int(what == 'hold')}")
+        m.listen(0.2)
+    elif what == "wheel":
+        for _ in range(abs(int(rest))):
+            m.tell(f"mouse_move 0 0 {-1 if int(rest) > 0 else 1}")
+        m.listen(0.3)
     elif what == "sh":
         print(f"$ {rest}\n{m.run(rest).strip()}")
     elif what == "shot":

@@ -117,5 +117,8 @@ void machine_read(hub_state *s)
     /* a Pi that lost its power and has no clock battery starts in 1970: no time then */
     s->clock[0] = 0;
     if (t > 1767225600) /* 2026 */
-        strftime(s->clock, sizeof(s->clock), "%H:%M", localtime(&t));
+        strftime(s->clock, sizeof(s->clock), s->twelve ? "%-I:%M" : "%H:%M", localtime(&t));
+    s->half[0] = 0;
+    if (s->clock[0] && s->twelve)
+        strftime(s->half, sizeof(s->half), "%p", localtime(&t));
 }

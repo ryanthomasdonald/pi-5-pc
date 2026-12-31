@@ -11,7 +11,7 @@ COMMON ?= ../common
 MENU ?= ../menu
 BUILD ?= build-$(VIDEO)
 
-SRCS := $(MENU)/screen.c $(PLATFORM)/scale.c $(PLATFORM)/present_queue.c $(PLATFORM)/video_$(VIDEO).c
+SRCS := $(MENU)/screen.c $(MENU)/pointer.c $(COMMON)/settings.c $(PLATFORM)/scale.c $(PLATFORM)/present_queue.c $(PLATFORM)/video_$(VIDEO).c
 ifeq ($(VIDEO),drm)
 SRCS += $(PLATFORM)/input_evdev.c $(PLATFORM)/motion.c
 DRM_CFLAGS := $(shell $(PKG_CONFIG) --cflags libdrm)
@@ -30,7 +30,7 @@ $(BUILD)/hub-setup: setup.c $(SRCS) $(HEADERS)
 	mkdir -p $(BUILD)
 	$(WITH) setup.c $(SRCS) -o $@ $(LIBS) -lm -lpthread
 
-SETTINGS := settings.c wifi.c $(COMMON)/settings.c $(COMMON)/sensors.c
+SETTINGS := settings.c wifi.c $(COMMON)/sensors.c
 $(BUILD)/hub-settings: $(SETTINGS) $(SRCS) $(HEADERS)
 	mkdir -p $(BUILD)
 	$(WITH) $(SETTINGS) $(SRCS) -o $@ $(LIBS) -lm -lpthread

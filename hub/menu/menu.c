@@ -11,6 +11,7 @@
  *   HUB_CHOICE    where to write the choice: doom, quake, half-life, usb, ssd, settings
  *                 or off                 (default /tmp/hub-choice)
  *   HUB_LAST      what was played last: the cursor starts there
+ *   HUB_ENV       the hub's settings (default /run/hub/hub.env)
  *   HUB_NOW       a file for the case's front (hub-panel): "menu" and what is lit
  *   HUB_REDRAW=1  draw every frame, changed or not (tests)
  * and the hardware layer's own (RHL_ROTATE, RHL_MODE...).
@@ -21,7 +22,9 @@
 #include "disks.h"
 #include "games.h"
 #include "input.h"
+#include "pointer.h"
 #include "screen.h"
+#include "settings.h"
 #include "video.h"
 
 #include <linux/input-event-codes.h>
@@ -106,11 +109,13 @@ static void draw(int chosen, float nope, float bright)
         sum += items[i].h;
     /* each title has its note's two lines below it */
     int gap = (H - FOOT_H - sum) / (NGAMES + 1);
+    spots_clear();
     for (int i = 0; i < NGAMES; i++) {
         const item *it = &items[i];
         y += gap;
         glow(y + it->h / 2, it->h / 2 + gap, it->foot, it->lit);
         title(it, y);
+        spot((W - it->w) / 2 - 16, y - 10, it->w + 32, it->h + 50, i, 0);
         rgb c = mix(LIGHT, RED, i == chosen ? nope : 0);
         text(W / 2, y + it->h + 10, 2, it->note.line[0], c, it->lit);
         text(W / 2, y + it->h + 25, 2, it->note.line[1], c, it->lit);
@@ -128,9 +133,11 @@ static void draw(int chosen, float nope, float bright)
         if (!items[i].hidden) {
             int w = font_width(items[i].name) * 2;
             text(x + w / 2, H - 24, 2, items[i].name, mix(GREY, WHITE, items[i].lit), 1);
+            spot(x - space / 2, H - FOOT_H + 4, w + space, FOOT_H - 4, i, 0);
             x += w + space;
         }
     fade(bright);
+    pointer_draw(bright);
 }
 
 /* A stick may come and go; the SSD is there or not. 1: something changed. */
@@ -204,11 +211,13 @@ int main(void)
     }
     look_for_disks();
     items[at].lit = 1;
+    settings_read(setting("HUB_ENV", SETTINGS_NOW));
     if (open_screen()) {
         fprintf(stderr, "menu: no display\n");
         return 1;
     }
     ri_init();
+    pointer_open();
     tell(items[at].id);
 
     double start = now(), before = start, looked = start, leaving = 0, refused = -NOPE_S;
@@ -217,17 +226,30 @@ int main(void)
         ri_event ev;
         rv_wait_ready();
         while (ri_poll(&ev)) {
-            int step = 0, enter = 0;
+            int step = 0, enter = 0, over = -1, part;
+            pointer_what mouse = pointer_event(&ev);
             if (ev.type == RI_KEY_DOWN || ev.type == RI_KEY_REPEAT) {
                 step = ev.code == KEY_DOWN || ev.code == KEY_S || ev.code == KEY_RIGHT ? 1
                      : ev.code == KEY_UP || ev.code == KEY_W || ev.code == KEY_LEFT ? -1 : 0;
                 enter = ev.type == RI_KEY_DOWN &&
                         (ev.code == KEY_ENTER || ev.code == KEY_KPENTER || ev.code == KEY_SPACE);
-            } else if (ev.type == RI_MOUSE_WHEEL)
-                step = ev.value > 0 ? -1 : 1;
-            else if (ev.type == RI_MOUSE_BUTTON)
-                enter = ev.code == BTN_LEFT && ev.value;
-            if (chosen || (!step && !enter))
+            } else if (mouse == P_WHEEL) {
+                step = pointer_wheel() > 0 ? -1 : 1;
+                pointer_hide();
+            } else if (mouse == P_MOVED)
+                over = pointer_spot(&part);
+            else if (mouse == P_PRESSED && pointer_on())
+                enter = (over = pointer_spot(&part)) >= 0;
+            else if (mouse == P_PRESSED)
+                enter = 1;
+            if (chosen)
+                continue;
+            if (over >= 0 && over != at && !items[over].hidden) {
+                at = over;
+                changed = 1;
+                tell(items[at].id);
+            }
+            if (!step && !enter)
                 continue;
             if (step) {
                 at = next_item(at, step);
@@ -266,7 +288,11 @@ int main(void)
         if (bright != faded || nope != noped)
             changed = 1;
         if (!changed && !always) {
-            usleep(8000);   /* nothing moves: nothing to do */
+            if (pointer_moved()) {
+                pointer_redraw();
+                rv_present32(fb);
+            } else
+                usleep(4000);   /* nothing moves: nothing to do */
             continue;
         }
         draw(at, nope, bright);
@@ -277,6 +303,7 @@ int main(void)
         if (chosen && bright == 0)
             break;
     }
+    pointer_close();
     ri_shutdown();
     rv_shutdown();
     return chosen ? 0 : 1;

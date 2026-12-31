@@ -1,6 +1,6 @@
 /*
  * hub-settings - the hub's settings on the TV: cooling, lights, the front screen, network and Wi-Fi,
- * sound, the clock.
+ * sound, the mouse, the clock.
  *
  * It changes /run/hub/hub.env (common/settings.h). hub-panel looks at that all the time, so the
  * case's front shows each change at once; hub-net is told about the network's. When one leaves a page,
@@ -8,12 +8,13 @@
  *
  * Environment: HUB_NOW (for the front of the case), HUB_ENV (another file than /run/hub/hub.env),
  * HUB_NET_CMD, HUB_ENV_CMD (other programs than hub-net and hub-env), HUB_WPA (wifi.h), HUB_SYS
- * (sensors.h), HUB_REDRAW: all but the first for tests.
+ * (sensors.h), HUB_POINTER (pointer.h), HUB_REDRAW: all but the first for tests.
  */
 #define _GNU_SOURCE
 #include "font.h"
 #include "input.h"
 #include "places.h"
+#include "pointer.h"
 #include "screen.h"
 #include "sensors.h"
 #include "settings.h"
@@ -100,6 +101,8 @@ static void change(const char *name, const char *value, int net)
 {
     setting_put(name, value);
     settings_write(file(), file());
+    if (!strncmp(name, "HUB_MOUSE", 9))
+        pointer_settings();
     J.unsaved = 1;
     if (net) {
         J.net = 1;
@@ -124,14 +127,81 @@ static float bright(void)
     return b < 0 ? 0 : b > 1 ? 1 : b;
 }
 
-/* The next key (a click is Enter, the right button Escape, the wheel up and down); 0: none, and
- * it is time to draw. *again: it is being held. */
+/* The next key; 0: none, and it is time to draw. *again: it is being held.
+ * The mouse is keys too: the right button Escape, the wheel up and down. With its arrow on the
+ * screen there are these as well, for the place (spot) under it: which one is in `over`, and which
+ * part of it in `part`. */
+enum {
+    M_OVER = 0x1000,            /* the arrow is there now */
+    M_CLICK,                    /* ...and the button was pressed; again: it is held there */
+    M_DRAG,                     /* it is held, and the mouse moved */
+    M_WHEEL                     /* only if `wheels`: pointer_wheel() */
+};
+enum { SCROLLS = 999, PLACE_BACK, PLACE_OK };   /* (a page's own ones are its rows: 0, 1...) */
+enum { LESS = -1, ALL_OF_IT, MORE, SLIDE };     /* parts: hold LESS and MORE, drag SLIDE */
+static int over, part, wheels;
+
+static int mouse(const ri_event *ev)
+{
+    static int grabbed = -1, grabbed_part;
+    int p, at, was = pointer_on();
+    pointer_what what = pointer_event(ev);
+    if (was != pointer_on())
+        fresh = 1;              /* (some pages show more with it) */
+    switch (what) {
+    case P_BACK:
+        return KEY_ESC;
+    case P_WHEEL:
+        if (wheels && pointer_on())
+            return M_WHEEL;
+        pointer_hide();
+        return pointer_wheel() > 0 ? KEY_UP : KEY_DOWN;
+    case P_PRESSED:
+        if (!pointer_on())
+            return KEY_ENTER;
+        grabbed = over = pointer_spot(&part);
+        grabbed_part = part;
+        return over == PLACE_BACK ? KEY_ESC : over == PLACE_OK ? KEY_ENTER : over >= 0 ? M_CLICK : 0;
+    case P_MOVED:
+        if (pointer_held() && grabbed >= 0 && grabbed_part == SLIDE) {
+            over = grabbed, part = SLIDE;
+            return M_DRAG;
+        }
+        at = pointer_spot(&p);
+        if (at == over && was) {
+            part = p;
+            return 0;
+        }
+        fresh = 1;
+        over = at, part = p;
+        return at >= 0 && at < PLACE_BACK ? M_OVER : 0;
+    default:
+        break;
+    }
+    if (ev->type != RI_KEY_UP && ev->type != RI_KEY_DOWN && ev->type != RI_KEY_REPEAT)
+        return 0;
+    return -1;                  /* (not the mouse's) */
+}
+
 static int shift;
+static int arrives;             /* a page of rows was opened: what is under the arrow is lit at once */
+static void new_page(void)
+{
+    over = -1, part = ALL_OF_IT, fresh = arrives = 1;
+    spots_clear();
+}
 static int key(int *again)
 {
     ri_event ev;
     *again = 0;
     while (!stop && ri_poll(&ev)) {
+        int m = mouse(&ev);
+        if (m > 0) {
+            fresh = 1;
+            return m;
+        }
+        if (m == 0)
+            continue;
         if (ev.type == RI_KEY_DOWN || ev.type == RI_KEY_UP) {
             int k = ev.code == KEY_LEFTSHIFT ? 1 : ev.code == KEY_RIGHTSHIFT ? 2 : 0;
             if (k) {
@@ -147,13 +217,25 @@ static int key(int *again)
         if (ev.type == RI_KEY_DOWN || ev.type == RI_KEY_REPEAT) {
             c = ev.code == KEY_KPENTER ? KEY_ENTER : ev.code;
             *again = ev.type == RI_KEY_REPEAT;
-        } else if (ev.type == RI_MOUSE_WHEEL)
-            c = ev.value > 0 ? KEY_UP : KEY_DOWN;
-        else if (ev.type == RI_MOUSE_BUTTON && ev.value)
-            c = ev.code == BTN_LEFT ? KEY_ENTER : ev.code == BTN_RIGHT ? KEY_ESC : 0;
+        }
         if (c) {
             fresh = 1;
             return c;
+        }
+    }
+    if (arrives && !fresh) {    /* (its picture is there) */
+        arrives = 0;
+        over = pointer_spot(&part);
+        if (over >= 0 && over < PLACE_BACK && !wheels) {
+            fresh = 1;
+            return M_OVER;
+        }
+    }
+    if (over >= 0 && over < PLACE_BACK && (part == LESS || part == MORE) && pointer_again()) {
+        int p;
+        if (pointer_spot(&p) == over && p == part) {
+            *again = fresh = 1;
+            return M_CLICK;
         }
     }
     return 0;
@@ -162,8 +244,26 @@ static int key(int *again)
 static void begin(const char *title)
 {
     clear();
+    spots_clear();
     glow(48, 60, BLUE, 0.7f);
     text(W / 2, 36, 5, title, WHITE, 1);
+}
+/* For the mouse: what Escape is, and Enter, where a page has nothing else to click on. */
+static void ways_out(const char *ok)
+{
+    if (!pointer_on())
+        return;
+    int p, at;
+    spot(18, 26, font_width("< BACK") * 2 + 24, 34, PLACE_BACK, 0);
+    at = pointer_spot(&p);
+    text_at(30, 38, 2, "< BACK", at == PLACE_BACK ? WHITE : LIGHT, 1);
+    if (ok) {
+        int w = font_width(ok) * 3 + 36, x = (W - w) / 2;
+        spot(x, H - 92, w, 38, PLACE_OK, 0);
+        at = pointer_spot(&p);
+        box(x, H - 92, w, 38, at == PLACE_OK ? BLUE : GREY, at == PLACE_OK ? 0.9f : 0.25f);
+        text(W / 2, H - 80, 3, ok, at == PLACE_OK ? DARK : LIGHT, 1);
+    }
 }
 /* Shows it, if it is worth it; `every`: seconds until it is, without a key. */
 static int time_to_draw(double every)
@@ -175,7 +275,12 @@ static int time_to_draw(double every)
         always = atoi(env("HUB_REDRAW", "0"));
     jobs();
     if (!fresh && !always && t - drawn < every && bright() == 1) {
-        usleep(12000);
+        if (pointer_moved()) {
+            pointer_redraw();
+            rv_wait_ready();
+            rv_present32(fb);
+        } else
+            usleep(4000);
         return 0;
     }
     fresh = 0;
@@ -185,6 +290,7 @@ static int time_to_draw(double every)
 static void show(void)
 {
     fade(bright());
+    pointer_draw(bright());
     rv_wait_ready();
     rv_present32(fb);
 }
@@ -229,16 +335,17 @@ static void message(const char *title, const char *a, const char *b, int warn)
     int again;
     for (int k; !stop;) {
         while ((k = key(&again)))
-            if (!again && (k == KEY_ENTER || k == KEY_ESC || k == KEY_SPACE || k == KEY_BACKSPACE)) {
+            if (!again && (k == KEY_ENTER || k == KEY_ESC || k == KEY_SPACE || k == KEY_BACKSPACE || k == M_CLICK)) {
                 fresh = 1;
                 return;
             }
         if (!time_to_draw(1))
             continue;
         begin(title);
+        spot(0, 0, W, H, 0, 0);
         text(W / 2, H / 2 - 40, 3, a, warn ? RED : LIGHT, 1);
         typed_at((W - font_width_typed(b) * 3) / 2, H / 2, 3, b, LIGHT, 1);
-        hint("PRESS ENTER", 0);
+        hint(pointer_on() ? "CLICK ANYWHERE" : "PRESS ENTER", 0);
         show();
     }
 }
@@ -250,12 +357,32 @@ typedef const char *(*line_name)(int i);
 static int pick(const char *title, const char *help, int n, int at, line_name name, draw_line line,
                 int (*renew)(int *at))
 {
-    int again, rows = (H - 150) / ROW_H;
-    for (int k; !stop;) {
+    int again, rows = (H - 150) / ROW_H, from = -1, move, got = -2;
+    new_page();
+    wheels = 1;
+    for (int k; !stop && got == -2;) {
+        int was = at, most;
         if (renew)
             n = renew(&at);
-        while ((k = key(&again))) {
-            if (k == KEY_UP)
+        move = at != was || from < 0;
+        most = n > rows ? n - rows : 0;
+        while (got == -2 && (k = key(&again))) {
+            if (k == M_OVER && over < n)
+                at = over;
+            else if (k == M_CLICK && over < n && !again)
+                got = at = over;
+            else if ((k == M_CLICK || k == M_DRAG) && over == SCROLLS) {
+                from = ((pointer_y() - 88) * n / (rows * ROW_H)) - rows / 2;
+                from = from < 0 ? 0 : from > most ? most : from;
+            } else if (k == M_WHEEL) {
+                int to = from - pointer_wheel() * 3, p, here = pointer_spot(&p);
+                to = to < 0 ? 0 : to > most ? most : to;
+                if (here >= 0 && here < n)      /* (what is under the arrow now) */
+                    at = here + to - from;
+                from = to;
+            } else if (k >= M_OVER)
+                ;
+            else if (move = 1, k == KEY_UP)
                 at = at ? at - 1 : again ? 0 : n - 1;
             else if (k == KEY_DOWN)
                 at = at < n - 1 ? at + 1 : again ? at : 0;
@@ -264,9 +391,9 @@ static int pick(const char *title, const char *help, int n, int at, line_name na
             else if (k == KEY_PAGEDOWN)
                 at = at + rows >= n ? n - 1 : at + rows;
             else if (!again && (k == KEY_ESC || k == KEY_BACKSPACE || k == KEY_LEFT))
-                return fresh = 1, -1;
+                got = -1;
             else if (!again && (k == KEY_ENTER || k == KEY_SPACE))
-                return fresh = 1, at;
+                got = at;
             else if (name) {    /* a letter: the next one that starts with it */
                 static const char row1[] = "QWERTYUIOP", row2[] = "ASDFGHJKL", row3[] = "ZXCVBNM";
                 char c = k >= KEY_Q && k <= KEY_P ? row1[k - KEY_Q] : k >= KEY_A && k <= KEY_L ? row2[k - KEY_A]
@@ -278,24 +405,34 @@ static int pick(const char *title, const char *help, int n, int at, line_name na
                     }
             }
         }
-        if (!time_to_draw(1))
+        if (move && (!pointer_on() || at < from || at >= from + rows))
+            from = at - rows / 2;       /* (with the arrow on it, the list stays where it is) */
+        from = from > most ? most : from < 0 ? 0 : from;
+        if (got != -2 || !time_to_draw(1))
             continue;
         begin(title);
-        int from = at - rows / 2;
-        from = from > n - rows ? n - rows : from;
-        from = from < 0 ? 0 : from;
         for (int i = from; i < n && i < from + rows; i++) {
             int y = 100 + (i - from) * ROW_H, l = (W - WIDE) / 2;
             bar(y, ROW_H, i == at);
+            spot(l - 14, y + 7 - ROW_H / 2, WIDE + 28, ROW_H, i, 0);
             if (line)
                 line(i, l, y, l + WIDE, i == at);
             else
                 text_at(l, y, 3, name(i), i == at ? WHITE : LIGHT, 1);
         }
+        if (n > rows) {                 /* where in the list this is */
+            int x = (W + WIDE) / 2 + 18, high = rows * ROW_H, size = high * rows / n;
+            box(x, 92, 5, high, GREY, 0.3f);
+            box(x, 92 + (high - size) * from / most, 5, size, over == SCROLLS && pointer_on() ? BLUE : GREY, 1);
+            spot(x - 4, 92, 24, high, SCROLLS, SLIDE);
+        }
+        ways_out(NULL);
         hint(help, 0);
         show();
     }
-    return -1;
+    wheels = 0;
+    new_page();
+    return got == -2 ? -1 : got;
 }
 
 /* What a key writes, on a keyboard with US letters; 0: nothing. */
@@ -359,6 +496,7 @@ static int type(const char *title, const char *label, const char *help, char *s,
             text(W / 2, H / 2 + 60, 2, wrong, RED, 1);
         if (shift & 4)
             text(W / 2, H / 2 + 84, 2, "CAPS LOCK IS ON", LIGHT, 1);
+        ways_out("OK");
         hint(help, 0);
         show();
     }
@@ -368,7 +506,7 @@ static int type(const char *title, const char *label, const char *help, char *s,
 /* ---- rows of settings */
 
 typedef struct { const char *value, *name; } option;
-typedef enum { R_PICK, R_NUMBER, R_COLOUR, R_PAGE, R_BACK } kind;
+typedef enum { R_PICK, R_NUMBER, R_COLOUR, R_USER, R_PAGE, R_BACK } kind;
 typedef struct {
     kind what;
     const char *label, *hint;
@@ -421,51 +559,182 @@ static rgb colour_of(const char *hex)
     return (rgb){ (float)r, (float)g, (float)b };
 }
 
-/* A colour of one's own: red, green, blue. */
-static void mixer(const row *r)
+static rgb colour_meant(const char *v)  /* (it may be "user1") */
+{
+    return colour_of(setting_colour(*v ? v : setting_of("HUB_LIGHTS_COLOR", "ff6a00")));
+}
+static void colour_name(const char *v, char out[64])
+{
+    int i = option_at(COLOURS, v), own = setting_user_colour(v);
+    if (!*v)
+        snprintf(out, 64, "LIKE ALL");
+    else if (own)
+        snprintf(out, 64, "USER %d", own);
+    else
+        snprintf(out, 64, "%s", i < 0 ? "MY OWN" : COLOURS[i].name);
+}
+
+/* Red, green and blue, 0 to 255 each: typed, one by one with the arrows, or with the mouse. All of the
+ * case's lights show it meanwhile (HUB_LIGHTS_TRY: only while this is open). */
+static void mixer(const char *title, const char *name)
 {
     static const char *const names[] = { "RED", "GREEN", "BLUE", "BACK" };
-    int part[3], at = 0, again;
+    int c[3], at = 0, again, typing = 0, held = 0, done = 0;
     char hex[8];
-    rgb c = colour_of(setting_of(r->name, setting_of("HUB_LIGHTS_COLOR", "ff6a00")));
-    part[0] = (int)c.r, part[1] = (int)c.g, part[2] = (int)c.b;
-    for (int k; !stop;) {
-        while ((k = key(&again))) {
-            if (k == KEY_UP)
+    rgb is = colour_of(setting_of(name, USER_COLOUR_FIRST));
+    c[0] = (int)is.r, c[1] = (int)is.g, c[2] = (int)is.b;
+    snprintf(hex, sizeof(hex), "%02x%02x%02x", c[0], c[1], c[2]);
+    change("HUB_LIGHTS_TRY", hex, 0);
+    new_page();
+    wheels = 1;
+    int l = (W - WIDE) / 2, x0 = l + 130, wide = WIDE - 230;
+    for (int k; !stop && !done;) {
+        while (!done && (k = key(&again))) {
+            int was = at, v = at < 3 ? c[at] : 0;
+            char d = letter(k);
+            held = again ? held + 1 : 0;
+            if (k == M_OVER && over < 4)
+                at = over;
+            else if ((k == M_CLICK || k == M_DRAG) && over < 4) {
+                at = over;
+                if (part == SLIDE && at < 3)
+                    v = (pointer_x() - x0) * 255 / (wide - 1);
+                else if (at == 3)
+                    done = !again;
+            } else if (k == M_WHEEL && at < 3)
+                v += pointer_wheel();
+            else if (k >= M_OVER)
+                ;
+            else if (k == KEY_UP)
                 at = (at + 3) % 4;
-            else if (k == KEY_DOWN)
+            else if (k == KEY_DOWN || k == KEY_TAB)
                 at = (at + 1) % 4;
-            else if ((k == KEY_LEFT || k == KEY_RIGHT) && at < 3) {
-                int v = part[at] + (k == KEY_LEFT ? -5 : 5);
-                part[at] = v < 0 ? 0 : v > 255 ? 255 : v;
-                snprintf(hex, sizeof(hex), "%02x%02x%02x", part[0], part[1], part[2]);
-                change(r->name, hex, 0);
-            } else if (!again && (k == KEY_ESC || k == KEY_BACKSPACE || (k == KEY_ENTER && at == 3))) {
-                fresh = 1;
-                return;
+            else if (k == KEY_LEFT || k == KEY_RIGHT)   /* (held: faster and faster) */
+                v += (k == KEY_LEFT ? -1 : 1) * (held > 30 ? 10 : held > 8 ? 4 : 1);
+            else if (k == KEY_PAGEUP || k == KEY_PAGEDOWN)
+                v += k == KEY_PAGEUP ? 16 : -16;
+            else if (at < 3 && d >= '0' && d <= '9') {
+                /* (the first one starts a new number, and so does one after three) */
+                v = typing && v < 100 ? v * 10 + d - '0' : d - '0';
+                typing = 2;
+            } else if (at < 3 && k == KEY_BACKSPACE) {
+                v /= 10;
+                typing = 2;
+            } else if (!again && k == KEY_ENTER)
+                done = at == 3, at++;           /* (on to the next one) */
+            else if (!again && (k == KEY_ESC || k == KEY_BACKSPACE))
+                done = 1;
+            at = at > 3 ? 3 : at;
+            typing = at != was ? 0 : typing == 2 ? 1 : k >= M_OVER ? typing : 0;
+            v = v < 0 ? 0 : v > 255 ? 255 : v;
+            /* (over a row, the wheel and the slider turn that one) */
+            if (at < 3 && (at == was || k == M_CLICK || k == M_DRAG) && v != c[at]) {
+                c[at] = v;
+                snprintf(hex, sizeof(hex), "%02x%02x%02x", c[0], c[1], c[2]);
+                setting_put("HUB_LIGHTS_TRY", hex);
+                change(name, hex, 0);
             }
         }
-        if (!time_to_draw(1))
+        if (done || !time_to_draw(1))
             continue;
-        begin(r->label);
-        int l = (W - WIDE) / 2, wide = WIDE - 260;
-        box(W / 2 - 60, 100, 120, 60, (rgb){ (float)part[0], (float)part[1], (float)part[2] }, 1);
+        begin(title);
+        char t[16];
+        box(W / 2 - 91, 91, 182, 62, GREY, 1);
+        box(W / 2 - 90, 92, 180, 60, (rgb){ (float)c[0], (float)c[1], (float)c[2] }, 1);
+        snprintf(t, sizeof(t), "#%s", hex);
+        text(W / 2, 162, 2, t, QUIET, 1);
         for (int i = 0; i < 4; i++) {
-            int y = 200 + i * 44;
-            char t[16];
-            bar(y, ROW_H, i == at);
-            text_at(l, y, 3, names[i], i == at ? WHITE : LIGHT, 1);
+            int y = 208 + i * 44, on = i == at;
+            bar(y, ROW_H + 5, on);
+            spot(l - 14, y - 11, WIDE + 28, 36, i, 0);
+            text_at(l, y, 3, names[i], on ? WHITE : LIGHT, 1);
             if (i == 3)
                 continue;
-            box(l + 130, y + 3, wide, 8, GREY, 0.5f);
-            box(l + 130, y + 3, wide * part[i] / 255, 8,
-                (rgb){ i == 0 ? 255.0f : 40, i == 1 ? 220.0f : 40, i == 2 ? 255.0f : 40 }, 1);
-            snprintf(t, sizeof(t), "%d%%", part[i] * 100 / 255);
-            right(l + WIDE, y, 3, t, i == at ? WHITE : LIGHT);
+            int to = (wide - 1) * c[i] / 255;
+            box(x0, y + 3, wide, 8, GREY, 0.5f);
+            box(x0, y + 3, to, 8, (rgb){ i == 0 ? 255.0f : 40, i == 1 ? 220.0f : 40, i == 2 ? 255.0f : 40 }, 1);
+            box(x0 + to - 3, y - 2, 7, 18, on ? WHITE : LIGHT, 1);
+            spot(x0 - 8, y - 11, wide + 16, 36, i, SLIDE);
+            snprintf(t, sizeof(t), "%d", c[i]);
+            right(l + WIDE, y, 3, t, on ? WHITE : LIGHT);
+            if (on && typing && (long)(now() * 2) % 2 == 0)
+                box(l + WIDE + 3, y - 2, 2, 18, BLUE, 1);
         }
-        hint("LEFT AND RIGHT: LESS AND MORE", 0);
+        hint(at == 3 ? "" : pointer_on() ? "DRAG IT, TURN THE WHEEL, OR TYPE 0 TO 255" : "TYPE 0 TO 255, OR LEFT AND RIGHT", 0);
         show();
     }
+    wheels = 0;
+    setting_drop("HUB_LIGHTS_TRY");
+    settings_write(file(), file());
+    new_page();
+}
+
+/* All colours to pick from: "like all" (for one light), the six of one's own, the hub's. */
+static int like_all;
+static const char *own_mix;             /* (one that was mixed before there were those six) */
+static const char *colour_value(int i)
+{
+    static char t[16];
+    int n = options(COLOURS);
+    i -= like_all;
+    if (i < 0)
+        return "";
+    if (i >= USER_COLOURS)
+        return i < USER_COLOURS + n ? COLOURS[i - USER_COLOURS].value : own_mix;
+    snprintf(t, sizeof(t), "user%d", i + 1);
+    return t;
+}
+static void colour_line(int i, int l, int y, int r, int lit)
+{
+    char t[64];
+    const char *v = colour_value(i);
+    rgb c = colour_meant(v);
+    colour_name(v, t);
+    box(l, y - 1, 46, 17, GREY, 1);
+    box(l + 1, y, 44, 15, c, 1);
+    text_at(l + 64, y, 3, t, lit ? WHITE : LIGHT, 1);
+    if (setting_user_colour(v)) {
+        snprintf(t, sizeof(t), "%d  %d  %d", (int)c.r, (int)c.g, (int)c.b);
+        right(r, y + 2, 2, t, lit ? LIGHT : QUIET);
+    }
+}
+static int colour_list(const row *r, const char *v)     /* how many, if it is `v` now */
+{
+    static char mix[16];
+    like_all = !*r->otherwise;
+    own_mix = NULL;
+    if (*v && option_at(COLOURS, v) < 0 && !setting_user_colour(v)) {
+        snprintf(mix, sizeof(mix), "%.8s", v);
+        own_mix = mix;
+    }
+    return like_all + options(COLOURS) + USER_COLOURS + (own_mix != NULL);
+}
+static int colour_at(int n, const char *v)
+{
+    for (int i = 0; i < n; i++)
+        if (!strcasecmp(colour_value(i), v))
+            return i;
+    return 0;
+}
+static void colours(const row *r)
+{
+    char v[16], title[64];
+    snprintf(v, sizeof(v), "%.8s", setting_of(r->name, r->otherwise));
+    int n = colour_list(r, v), i;
+    snprintf(title, sizeof(title), "%s", r->label + strspn(r->label, " "));
+    i = pick(title, "USER 1 TO 6 ARE YOUR OWN: PICK ONE TO MIX IT", n, colour_at(n, v), NULL, colour_line, NULL);
+    if (i < 0)
+        return;
+    snprintf(v, sizeof(v), "%s", colour_value(i));
+    change(r->name, v, r->net);
+    int own = setting_user_colour(v);
+    if (own) {
+        char name[40];
+        snprintf(name, sizeof(name), "HUB_LIGHTS_USER_%d", own);
+        snprintf(title, sizeof(title), "USER %d", own);
+        mixer(title, name);
+    } else if (own_mix && i == n - 1)
+        mixer(title, r->name);
 }
 
 /* What a row's value is called, and for a colour, its colour. */
@@ -486,15 +755,34 @@ static void value_text(const row *r, char out[64], rgb *swatch, int *has)
         else
             snprintf(out, 64, "%d%s", n, r->unit);
     } else if (r->what == R_COLOUR) {
-        if (!*v)
-            snprintf(out, 64, "LIKE ALL");
-        else {
-            int i = option_at(COLOURS, v);
-            snprintf(out, 64, "%s", i < 0 ? "MY OWN" : COLOURS[i].name);
-        }
-        *swatch = colour_of(*v ? v : setting_of("HUB_LIGHTS_COLOR", "ff6a00"));
+        colour_name(v, out);
+        *swatch = colour_meant(v);
+        *has = 1;
+    } else if (r->what == R_USER) {
+        *swatch = colour_of(v);
+        snprintf(out, 64, "%d  %d  %d", (int)swatch->r, (int)swatch->g, (int)swatch->b);
         *has = 1;
     }
+}
+/* The room the widest of its values takes: the "<" stays in one place while one turns it. */
+static int value_room(const row *r)
+{
+    char t[64];
+    int most = 0, w;
+    if (r->what == R_PICK)
+        for (int i = 0; r->options[i].value; i++)
+            most = (w = font_width(r->options[i].name)) > most ? w : most;
+    else if (r->what == R_COLOUR)
+        for (int i = 0; COLOURS[i].value; i++)
+            most = (w = font_width(COLOURS[i].name)) > most ? w : most;
+    else if (r->what == R_NUMBER) {
+        if (r->unit[0] == 'T')
+            warmth(t, sizeof(t), (float)r->most);
+        else
+            snprintf(t, sizeof(t), "%d%s", r->most, r->unit);
+        most = font_width(t);
+    }
+    return most * 3 + (r->what == R_COLOUR ? 44 : 0);
 }
 
 static void turn(const row *r, int step)
@@ -511,16 +799,17 @@ static void turn(const row *r, int step)
         if (n != was)
             change(r->name, t, r->net);
     } else if (r->what == R_COLOUR) {
-        /* (one light's may also be "like all": that comes before the first) */
-        int extra = !*r->otherwise, n = options(COLOURS) + extra, i = *v ? option_at(COLOURS, v) + extra : 0;
-        i = (i + step + n) % n;
-        change(r->name, extra && i == 0 ? "" : COLOURS[i - extra].value, r->net);
+        snprintf(t, sizeof(t), "%.8s", v);
+        int n = colour_list(r, t), i = colour_at(n, t);
+        snprintf(t, sizeof(t), "%s", colour_value((i + step + n) % n));
+        change(r->name, t, r->net);
     }
 }
 
 static void rows(const char *title, const row *r, int n, void (*live)(char *out, size_t size))
 {
     int at = 0, again;
+    new_page();
     for (int k; !stop;) {
         int seen[24], m = 0, y0, high, lit = 0;
         for (int i = 0; i < n; i++)
@@ -531,9 +820,15 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
                 lit = i;        /* (one that was lit may be gone) */
         at = seen[lit];
         if ((k = key(&again))) {
+            if (k == M_OVER || k == M_CLICK)
+                at = over;
             const row *x = &r[at];
             int adjusts = x->what == R_PICK || x->what == R_NUMBER || x->what == R_COLOUR;
-            if (k == KEY_UP)
+            if (k == M_CLICK && adjusts && part)
+                turn(x, part);
+            else if (k == M_OVER)
+                ;
+            else if (k == KEY_UP)
                 at = seen[lit ? lit - 1 : again ? 0 : m - 1];
             else if (k == KEY_DOWN)
                 at = seen[lit < m - 1 ? lit + 1 : again ? lit : 0];
@@ -541,13 +836,15 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
                 turn(x, k == KEY_LEFT ? -1 : 1);
             else if (!again && (k == KEY_ESC || k == KEY_BACKSPACE))
                 break;
-            else if (!again && (k == KEY_ENTER || k == KEY_SPACE || k == KEY_RIGHT)) {
+            else if (!again && (k == KEY_ENTER || k == KEY_SPACE || k == KEY_RIGHT || k == M_CLICK)) {
                 if (x->what == R_BACK && k != KEY_RIGHT)
                     break;
                 if (x->what == R_PAGE)
-                    x->open();
+                    x->open(), new_page();
                 else if (x->what == R_COLOUR)
-                    mixer(x);
+                    colours(x);
+                else if (x->what == R_USER)
+                    mixer(x->label, x->name);
                 else if (x->what == R_PICK)
                     turn(x, 1);
             }
@@ -564,13 +861,16 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
             char t[64];
             rgb c = on ? WHITE : LIGHT, swatch;
             bar(y, high < 36 ? high : 36, on);
+            spot(l - 14, y + 7 - high / 2, WIDE + 28, high, seen[i], ALL_OF_IT);
             text_at(l, y, 3, x->label, c, 1);
             value_text(x, t, &swatch, &has);
             if (x->what == R_BACK)
                 continue;
-            if (x->what != R_PAGE && on)
+            int turns = x->what != R_PAGE && x->what != R_USER;
+            if (turns && on) {
                 right(e, y, 3, ">", BLUE);
-            else if (x->what == R_PAGE)
+                spot(e - 26, y + 7 - high / 2, 40, high, seen[i], MORE);
+            } else if (!turns)
                 right(e, y, 3, ">", on ? BLUE : GREY);
             e -= 26;
             int w = (x->typed ? font_width_typed(t) : font_width(t)) * 3;
@@ -583,8 +883,11 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
                 box(e - w, y - 1, 32, 17, GREY, 1);
                 box(e - w + 1, y, 30, 15, swatch, 1);
             }
-            if (on && x->what != R_PAGE)
+            if (on && turns) {
+                w = value_room(x) > w ? value_room(x) : w;
                 text_at(e - w - 26, y, 3, "<", BLUE, 1);
+                spot(e - w - 40, y + 7 - high / 2, 40, high, seen[i], LESS);
+            }
         }
         if (live) {
             char t[128] = "";
@@ -594,7 +897,7 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
         hint(r[at].hint ? r[at].hint : "", 0);
         show();
     }
-    fresh = 1;
+    new_page();
 }
 
 /* ---- cooling */
@@ -685,15 +988,24 @@ static int own_colours(void)
     const char *s = setting_of("HUB_LIGHTS_STYLE", "game");
     return !strcmp(s, "still") || !strcmp(s, "breathe") || !strcmp(s, "flow");
 }
+static int no_colours(void) { return !own_colours(); }
 static int lights_move(void)
 {
     const char *s = setting_of("HUB_LIGHTS_STYLE", "game");
     return strcmp(s, "still") && strcmp(s, "temperature");
 }
 
+static void user_colours(void)
+{
+#define USER(n) { R_USER, "USER " #n, "ENTER: RED, GREEN, BLUE, 0 TO 255. THE CASE SHOWS IT", .name = "HUB_LIGHTS_USER_" #n, \
+                  .otherwise = USER_COLOUR_FIRST }
+    static const row r[] = { USER(1), USER(2), USER(3), USER(4), USER(5), USER(6), { .what = R_BACK, .label = "BACK" } };
+    rows("USER COLORS", r, COUNT(r), NULL);
+}
+
 static void lights(void)
 {
-#define PICK_COLOUR "LEFT AND RIGHT: PICK ONE. ENTER: MIX YOUR OWN"
+#define PICK_COLOUR "LEFT AND RIGHT, OR ENTER FOR ALL OF THEM"
     static const row r[] = {
         { R_NUMBER, "BRIGHTNESS", "0 TURNS THEM OFF", "HUB_LIGHTS", "40", .least = 0, .most = 100, .step = 5, .unit = "%" },
         { R_PICK, "SHOW", "THE CASE SHOWS IT WHILE YOU CHANGE IT", "HUB_LIGHTS_STYLE", "game", .options = STYLES },
@@ -702,6 +1014,8 @@ static void lights(void)
         { R_COLOUR, "  LIGHT 2", PICK_COLOUR, "HUB_LIGHT_2", "", .here = own_colours },
         { R_COLOUR, "  LIGHT 3", PICK_COLOUR, "HUB_LIGHT_3", "", .here = own_colours },
         { R_COLOUR, "  LIGHT 4", PICK_COLOUR, "HUB_LIGHT_4", "", .here = own_colours },
+        { R_PAGE, "USER COLORS", "SIX OF YOUR OWN, TO PICK ABOVE", .open = user_colours, .here = own_colours },
+        { R_PAGE, "USER COLORS", "SIX OF YOUR OWN, FOR STILL, BREATHING AND FLOWING", .open = user_colours, .here = no_colours },
         { R_NUMBER, "SPEED", "HOW FAST THEY MOVE", "HUB_LIGHTS_SPEED", "50", .least = 5, .most = 100, .step = 5, .unit = "%",
           .here = lights_move },
         { R_PICK, "WHILE PLAYING", "HOLDING STILL COSTS THE GAME NOTHING AT ALL", "HUB_LIGHTS_GAMES", "still", .options = PLAYING },
@@ -738,6 +1052,28 @@ static void front(void)
     keep();
 }
 
+/* ---- the mouse */
+
+static void mouse_live(char *out, size_t n)
+{
+    int hz = ri_mouse_hz();
+    if (hz)
+        snprintf(out, n, "YOUR MOUSE REPORTS %d TIMES A SECOND", hz);
+    else
+        snprintf(out, n, "MOVE IT TO SEE HOW OFTEN IT REPORTS");
+}
+static void mouse_page(void)
+{
+    static const row r[] = {
+        { R_NUMBER, "POINTER SPEED", "IN THE HUB'S MENUS. EACH GAME HAS A SPEED OF ITS OWN", "HUB_MOUSE_SPEED", "100", .least = 20,
+          .most = 300, .step = 10, .unit = "%" },
+        { R_PICK, "LEFT-HANDED", "THE RIGHT BUTTON CLICKS, THE LEFT ONE GOES BACK. IN THE HUB'S MENUS", "HUB_MOUSE_LEFT", "0", .options = YES_NO },
+        { .what = R_BACK, .label = "BACK" } };
+    rows("MOUSE", r, COUNT(r), mouse_live);
+    keep();
+}
+static void mouse_says(char *out, size_t n) { snprintf(out, n, "%d%%", setting_int("HUB_MOUSE_SPEED", 100)); }
+
 /* ---- the clock */
 
 static const char *zone_name(int i) { return ZONES[i].name; }
@@ -762,7 +1098,7 @@ static void clock_now(char *out, size_t n)
     if (tm.tm_year < 120)       /* (it was never set) */
         snprintf(out, n, "NOT SET");
     else
-        strftime(out, n, "%H:%M", &tm);
+        strftime(out, n, setting_int("HUB_CLOCK_12", 0) ? "%-I:%M %p" : "%H:%M", &tm);
 }
 static void zone_says(char *out, size_t n)
 {
@@ -785,8 +1121,10 @@ static void clock_live(char *out, size_t n)
 }
 static void clock_page(void)
 {
+    static const option hours[] = { { "0", "24 HOURS" }, { "1", "12 HOURS, AM/PM" }, { NULL, NULL } };
     static const row r[] = {
         { R_PAGE, "TIME ZONE", NULL, .open = zone_page, .says = zone_says },
+        { R_PICK, "SHOWN WITH", "HERE, AND ON THE FRONT SCREEN", "HUB_CLOCK_12", "0", .options = hours },
         { R_PICK, "SET FROM THE INTERNET", "ONCE, WHEN THERE IS A NETWORK", "HUB_CLOCK_NET", "1", .options = YES_NO, .net = 1 },
         { .what = R_BACK, .label = "BACK" } };
     rows("CLOCK", r, COUNT(r), clock_live);
@@ -985,6 +1323,7 @@ static int wait_for(const char *title, const char *a, const char *b, int (*done)
         typed_at((W - font_width_typed(b) * 4) / 2, H / 2 - 10, 4, b, WHITE, 1);
         for (int i = 0; i < 3; i++)
             box(W / 2 - 33 + i * 28, H / 2 + 60, 10, 10, BLUE, (long)(now() * 2.5) % 3 == i ? 1 : 0.25f);
+        ways_out(NULL);
         hint("ESC: STOP", 0);
         show();
     }
@@ -1259,7 +1598,8 @@ int main(void)
         { R_PAGE, "FRONT SCREEN", "AND THE POWER BUTTON", .open = front, .says = front_says },
         { R_PAGE, "NETWORK", "CABLE, WI-FI, SSH", .open = network, .says = net_says },
         { R_PICK, "SOUND", "AUTOMATIC: A USB SOUND CARD IF THERE IS ONE, ELSE THE TV", "HUB_SOUND", "auto", .options = sound },
-        { R_PAGE, "CLOCK", NULL, .open = clock_page, .says = clock_now },
+        { R_PAGE, "MOUSE", "ITS SPEED, AND WHICH HAND", .open = mouse_page, .says = mouse_says },
+        { R_PAGE, "CLOCK", "THE TIME ZONE, AND 12 OR 24 HOURS", .open = clock_page, .says = clock_now },
         { .what = R_BACK, .label = "BACK TO THE MENU" } };
     const char *now_file = env("HUB_NOW", NULL);
     signal(SIGTERM, on_signal);
@@ -1273,6 +1613,7 @@ int main(void)
         return 1;
     }
     ri_init();
+    pointer_open();
     FILE *f = now_file ? fopen(now_file, "w") : NULL;
     if (f) {
         fprintf(f, "menu settings-open\n");
@@ -1294,6 +1635,7 @@ int main(void)
         usleep(10000);
     }
     wifi_close();
+    pointer_close();
     ri_shutdown();
     rv_shutdown();
     return stop ? 1 : 0;

@@ -30,6 +30,20 @@ export RQUAKE_SLOW_LOG=1	# (Quake/id1/slow-frames.txt, as Half-Life's)
 # The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (Or see sound() below.)
 export RQUAKE_AUDIO_CARD=auto RHL_AUDIO_CARD=auto
 
+# The hub's menus ask the mouse for news every millisecond, as the kernel was told at the start. A game may
+# have been told another rate (its MOUSE_POLL_MS): then what is plugged in is let go and taken again.
+mouse_rate() {
+	set_to=/sys/module/usbhid/parameters/mousepoll
+	[ -w $set_to ] && [ "$(cat $set_to)" != 1 ] || return 0
+	echo 1 > $set_to || return 0
+	for i in /sys/bus/usb/drivers/usbhid/*:*; do
+		cat "$i"/*/input/input*/capabilities/rel 2>/dev/null | grep -q '[^0]' || continue
+		echo "${i##*/}" > /sys/bus/usb/drivers/usbhid/unbind
+		echo "${i##*/}" > /sys/bus/usb/drivers/usbhid/bind
+		log "mouse ${i##*/}: every millisecond again"
+	done
+}
+
 log() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"; }
 blank() { printf '\033[2J\033[H\033[?25l' > /dev/tty1 2>/dev/null; }
 
@@ -92,6 +106,7 @@ play() {	# play GAME
 	wait $session
 	log "$1: ended, status $?"
 	tidy $session
+	mouse_rate
 }
 
 shut_down() {

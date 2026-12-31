@@ -9,7 +9,7 @@
 
 #define MOST 128
 
-static struct { char name[40], value[160]; int put, written; } S[MOST];
+static struct { char name[40], value[160]; int put, written, dropped; } S[MOST];
 static int n;
 
 static int find(const char *name)
@@ -28,10 +28,13 @@ static void set(const char *name, const char *value, int put)
             return;
         i = n++;
         S[i].put = 0;
+        S[i].dropped = 0;
         snprintf(S[i].name, sizeof(S[i].name), "%s", name);
     }
     snprintf(S[i].value, sizeof(S[i].value), "%s", value);
     S[i].put |= put;
+    if (put)
+        S[i].dropped = 0;
 }
 
 /* NAME=value, NAME="value" or NAME='value': as a shell reads it, but nothing else of a shell.
@@ -87,6 +90,31 @@ int setting_int(const char *name, int otherwise)
 
 void setting_put(const char *name, const char *value) { set(name, value, 1); }
 
+void setting_drop(const char *name)
+{
+    int i = find(name);
+    if (i >= 0) {
+        S[i].value[0] = 0;
+        S[i].put = 0;
+        S[i].dropped = 1;
+    }
+}
+
+int setting_user_colour(const char *v)
+{
+    return v && !strncmp(v, "user", 4) && v[4] >= '1' && v[4] < '1' + USER_COLOURS && !v[5] ? v[4] - '0' : 0;
+}
+
+const char *setting_colour(const char *v)
+{
+    char name[40];
+    int i = setting_user_colour(v);
+    if (!i)
+        return v;
+    snprintf(name, sizeof(name), "HUB_LIGHTS_USER_%d", i);
+    return setting_of(name, USER_COLOUR_FIRST);
+}
+
 static void put_line(FILE *o, const char *name, const char *value)
 {
     /* (quotes only where a shell needs them; none of our values has a quote in it) */
@@ -113,6 +141,8 @@ int settings_write(const char *from, const char *to)
     while (in && fgets(l, sizeof(l), in)) {
         int i = line(l, name, value) ? find(name) : -1;
         size_t k = strlen(l);
+        if (i >= 0 && S[i].dropped)
+            continue;
         if (i >= 0 && S[i].put && strcmp(S[i].value, value)) {
             put_line(out, name, S[i].value);
             k = 0;

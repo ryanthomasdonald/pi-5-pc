@@ -22,6 +22,7 @@ typedef struct {
     float speed;                /* 0.1..2 */
     int flash;                  /* when the player is hurt */
     colour own[LIGHTS_CASE];    /* each one's colour (more lights: these four again) */
+    int trying;                 /* somebody mixes a colour right now: they all show it */
     /* now */
     int fd;                     /* -1: none */
     float phase;                /* of the effects: it stands still while they do */

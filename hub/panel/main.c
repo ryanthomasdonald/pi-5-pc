@@ -83,8 +83,15 @@ static int preview(const char *dir, const char *wad)
         s.clock[0] = 0;
         if (page_named("doom") <= &PAGES[i] && &PAGES[i] <= page_named("half-life"))
             bad |= picture(dir, &PAGES[i], "-playing", &s);
-        if (&PAGES[i] == page_named("home"))
+        if (&PAGES[i] == page_named("home")) {
             bad |= picture(dir, &PAGES[i], "-no-time", &s);
+            strcpy(s.clock, "9:47");
+            strcpy(s.half, "PM");
+            bad |= picture(dir, &PAGES[i], "-pm", &s);
+            strcpy(s.clock, "12:08");
+            strcpy(s.half, "AM");
+            bad |= picture(dir, &PAGES[i], "-am", &s);
+        }
     }
     return bad;
 }
@@ -210,6 +217,26 @@ static int test_lights(void)
     bad |= pread(fd, got, 3, 0) != 3 || got[0] != 255 || got[1] != 128 || got[2];
     if (bad)
         printf("lights: the colours are WRONG\n");
+    /* the colours of one's own; and while somebody mixes one, all lights show it, whatever they do */
+    setting_put("HUB_LIGHT_2", "user6");
+    setting_put("HUB_LIGHTS_USER_6", "00ff00");
+    setting_put("HUB_LIGHTS_COLOR", "user2");
+    lights_settings(&l);
+    if (l.own[1].r != 0 || l.own[1].g != 1 || l.own[0].r != 1 || l.own[0].g != 1 || l.own[0].b != 1 || l.own[2].b != 1 ||
+        setting_user_colour("user0") || setting_user_colour("user7") || setting_user_colour("user11") || setting_user_colour(NULL) ||
+        strcmp(setting_colour("ff0000"), "ff0000"))
+        bad = printf("lights: a colour of one's own is WRONG\n");
+    setting_put("HUB_LIGHTS_STYLE", "rainbow");
+    setting_put("HUB_LIGHTS_TRY", "0000ff");
+    lights_settings(&l);
+    lights_set(&l, L_IN_MENU, red, 40, 0.1f);
+    for (int i = 0; i < 4; i++)
+        if (l.to[i].r != 0 || l.to[i].g != 0 || l.to[i].b != 1)
+            bad = printf("lights: they don't show the colour that is mixed: WRONG\n");
+    setting_drop("HUB_LIGHTS_TRY");
+    lights_settings(&l);
+    lights_set(&l, L_IN_MENU, red, 40, 0.1f);
+    bad |= l.trying || l.to[0].b == 1;
     /* every style: moves in the menu, holds still in a game unless it is to go on, and "off" is off */
     static const struct { const char *name; int moves; } styles[] = {
         { "game", 1 }, { "still", 0 }, { "breathe", 1 }, { "flow", 1 }, { "rainbow", 1 }, { "temperature", 0 } };
@@ -267,6 +294,9 @@ static int test_settings(void)
     setting_put("HUB_C", "x");          /* (as it was: its line stays) */
     setting_put("HUB_TZ", "<+0330>-3:30");
     setting_put("HUB_NEW", "on");
+    setting_put("HUB_GONE", "1");       /* (one that goes again: from the file as well) */
+    bad |= settings_write(path, path);
+    setting_drop("HUB_GONE");
     bad |= settings_write(path, path);
     FILE *f = fopen(path, "r");
     if (f) {
