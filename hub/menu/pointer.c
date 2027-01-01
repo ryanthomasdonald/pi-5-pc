@@ -59,10 +59,10 @@ static const char *file(void)
 
 void pointer_settings(void)
 {
-    int percent = setting_int("HUB_MOUSE_SPEED", 100);
-    percent = percent < 10 ? 10 : percent > 400 ? 400 : percent;
-    /* at 100% one step is a dot of a screen with 1920, whatever this one has */
-    P.speed = (float)W / 1920 * (float)percent / 100;
+    int percent = setting_int("HUB_POINTER_SPEED", 50);
+    percent = percent < 5 ? 5 : percent > 400 ? 400 : percent;
+    /* at 50% one step is a dot of a screen with 1920, whatever this one has */
+    P.speed = (float)W / 1920 * (float)percent / 50;
     P.left = setting_int("HUB_MOUSE_LEFT", 0);
 }
 

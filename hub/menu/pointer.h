@@ -14,7 +14,7 @@
 /* After open_screen and settings_read. Where it was in the program before, it is again. */
 void pointer_open(void);
 void pointer_close(void);
-void pointer_settings(void);            /* HUB_MOUSE_SPEED, HUB_MOUSE_LEFT: read them (again) */
+void pointer_settings(void);            /* HUB_POINTER_SPEED, HUB_MOUSE_LEFT: read them (again) */
 
 typedef enum { P_NOTHING, P_MOVED, P_PRESSED, P_BACK, P_WHEEL } pointer_what;
 /* Each of ri_poll's events; a key hides the arrow. */

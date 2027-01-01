@@ -101,7 +101,7 @@ static void change(const char *name, const char *value, int net)
 {
     setting_put(name, value);
     settings_write(file(), file());
-    if (!strncmp(name, "HUB_MOUSE", 9))
+    if (!strncmp(name, "HUB_MOUSE", 9) || !strncmp(name, "HUB_POINTER", 11))
         pointer_settings();
     J.unsaved = 1;
     if (net) {
@@ -141,6 +141,14 @@ enum { SCROLLS = 999, PLACE_BACK, PLACE_OK };   /* (a page's own ones are its ro
 enum { LESS = -1, ALL_OF_IT, MORE, SLIDE };     /* parts: hold LESS and MORE, drag SLIDE */
 static int over, part, wheels;
 
+/* A value gets wider or narrower while somebody turns it, and the "<" before it moves; with other rows
+ * coming and going, all of its row does. Whoever doesn't move the mouse still means that one. */
+static struct { int id, part, x, y; } aimed = { .id = -1 };
+static int still_aimed(void)
+{
+    return aimed.part && pointer_on() && abs(pointer_x() - aimed.x) < 8 && abs(pointer_y() - aimed.y) < 8;
+}
+
 static int mouse(const ri_event *ev)
 {
     static int grabbed = -1, grabbed_part;
@@ -159,14 +167,22 @@ static int mouse(const ri_event *ev)
     case P_PRESSED:
         if (!pointer_on())
             return KEY_ENTER;
-        grabbed = over = pointer_spot(&part);
-        grabbed_part = part;
+        over = pointer_spot(&part);
+        if (still_aimed())
+            over = aimed.id, part = aimed.part;
+        else {
+            aimed.id = over, aimed.x = pointer_x(), aimed.y = pointer_y();
+            aimed.part = part == LESS || part == MORE ? part : 0;
+        }
+        grabbed = over, grabbed_part = part;
         return over == PLACE_BACK ? KEY_ESC : over == PLACE_OK ? KEY_ENTER : over >= 0 ? M_CLICK : 0;
     case P_MOVED:
         if (pointer_held() && grabbed >= 0 && grabbed_part == SLIDE) {
             over = grabbed, part = SLIDE;
             return M_DRAG;
         }
+        if (was && still_aimed())
+            return 0;
         at = pointer_spot(&p);
         if (at == over && was) {
             part = p;
@@ -188,6 +204,7 @@ static int arrives;             /* a page of rows was opened: what is under the 
 static void new_page(void)
 {
     over = -1, part = ALL_OF_IT, fresh = arrives = 1;
+    aimed.part = 0;
     spots_clear();
 }
 static int key(int *again)
@@ -231,12 +248,10 @@ static int key(int *again)
             return M_OVER;
         }
     }
-    if (over >= 0 && over < PLACE_BACK && (part == LESS || part == MORE) && pointer_again()) {
-        int p;
-        if (pointer_spot(&p) == over && p == part) {
-            *again = fresh = 1;
-            return M_CLICK;
-        }
+    if (still_aimed() && pointer_again()) {
+        over = aimed.id, part = aimed.part;
+        *again = fresh = 1;
+        return M_CLICK;
     }
     return 0;
 }
@@ -764,27 +779,6 @@ static void value_text(const row *r, char out[64], rgb *swatch, int *has)
         *has = 1;
     }
 }
-/* The room the widest of its values takes: the "<" stays in one place while one turns it. */
-static int value_room(const row *r)
-{
-    char t[64];
-    int most = 0, w;
-    if (r->what == R_PICK)
-        for (int i = 0; r->options[i].value; i++)
-            most = (w = font_width(r->options[i].name)) > most ? w : most;
-    else if (r->what == R_COLOUR)
-        for (int i = 0; COLOURS[i].value; i++)
-            most = (w = font_width(COLOURS[i].name)) > most ? w : most;
-    else if (r->what == R_NUMBER) {
-        if (r->unit[0] == 'T')
-            warmth(t, sizeof(t), (float)r->most);
-        else
-            snprintf(t, sizeof(t), "%d%s", r->most, r->unit);
-        most = font_width(t);
-    }
-    return most * 3 + (r->what == R_COLOUR ? 44 : 0);
-}
-
 static void turn(const row *r, int step)
 {
     const char *v = setting_of(r->name, r->otherwise);
@@ -884,7 +878,6 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
                 box(e - w + 1, y, 30, 15, swatch, 1);
             }
             if (on && turns) {
-                w = value_room(x) > w ? value_room(x) : w;
                 text_at(e - w - 26, y, 3, "<", BLUE, 1);
                 spot(e - w - 40, y + 7 - high / 2, 40, high, seen[i], LESS);
             }
@@ -1065,14 +1058,14 @@ static void mouse_live(char *out, size_t n)
 static void mouse_page(void)
 {
     static const row r[] = {
-        { R_NUMBER, "POINTER SPEED", "IN THE HUB'S MENUS. EACH GAME HAS A SPEED OF ITS OWN", "HUB_MOUSE_SPEED", "100", .least = 20,
-          .most = 300, .step = 10, .unit = "%" },
+        { R_NUMBER, "POINTER SPEED", "IN THE HUB'S MENUS. EACH GAME HAS A SPEED OF ITS OWN", "HUB_POINTER_SPEED", "50", .least = 10,
+          .most = 300, .step = 5, .unit = "%" },
         { R_PICK, "LEFT-HANDED", "THE RIGHT BUTTON CLICKS, THE LEFT ONE GOES BACK. IN THE HUB'S MENUS", "HUB_MOUSE_LEFT", "0", .options = YES_NO },
         { .what = R_BACK, .label = "BACK" } };
     rows("MOUSE", r, COUNT(r), mouse_live);
     keep();
 }
-static void mouse_says(char *out, size_t n) { snprintf(out, n, "%d%%", setting_int("HUB_MOUSE_SPEED", 100)); }
+static void mouse_says(char *out, size_t n) { snprintf(out, n, "%d%%", setting_int("HUB_POINTER_SPEED", 50)); }
 
 /* ---- the clock */
 
