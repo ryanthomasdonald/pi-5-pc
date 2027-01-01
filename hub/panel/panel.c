@@ -47,6 +47,7 @@
 #define MENU_S 20       /* the menu's page stays this long after the last choice */
 #define DIM_S 60        /* then the screen is dimmed: these screens burn in */
 #define OUCH_S 0.8      /* the marine's face, when he was hurt */
+#define GONE_S 3        /* no new picture for so long: the game isn't there any more */
 #define GIVE_UP_S 10    /* a game that doesn't end: shut down anyway */
 
 typedef enum { AT_START, AT_MENU, AT_SETUP, AT_GAME, AT_END } mode;
@@ -74,6 +75,8 @@ static struct {
     /* how the game goes */
     int status_fd;              /* -1: it doesn't tell */
     hub_status was;             /* the last time */
+    uint32_t shown;             /* pictures, and when the last one came */
+    double shown_at;
     uint32_t frames;            /* at `counted`, for the frame rate */
     double counted;
     double hurt;                /* at this time */
@@ -147,9 +150,14 @@ static int follow(double t)
     if (P.at == AT_GAME && P.status_fd < 0)
         P.status_fd = open(HUB_RUN "/status", O_RDONLY | O_CLOEXEC);
     /* (read, not mapped: hub-launch empties the file before each game) */
-    if (P.at != AT_GAME || P.status_fd < 0 ||
-        pread(P.status_fd, &n, sizeof(n), 0) != (ssize_t)sizeof(n) || n.magic != HUB_STATUS_MAGIC ||
-        !n.playing) {
+    int tells = P.at == AT_GAME && P.status_fd >= 0 &&
+                pread(P.status_fd, &n, sizeof(n), 0) == (ssize_t)sizeof(n) && n.magic == HUB_STATUS_MAGIC;
+    if (tells && (n.frames != P.shown || !P.shown_at)) {
+        P.shown = n.frames;
+        P.shown_at = t;
+    }
+    /* (DOOM's own menu comes back when DOOM is quit, and what it said last is still there) */
+    if (!tells || !n.playing || t - P.shown_at > GONE_S) {
         s->health = s->fps = -1;
         s->map[0] = 0;
         P.was.playing = 0;
@@ -242,8 +250,9 @@ static const char *page_now(double t)
     if (P.at == AT_SETUP)
         return "setup";
     if (P.at == AT_MENU) {
-        int first = !strcmp(P.game, "settings-open") ? 2    /* (what one is just setting) */
-                  : t - P.touched < MENU_S && P.game[0] ? 0 : 1;
+        if (!strcmp(P.game, "settings-open"))   /* (nothing is chosen there: only these two) */
+            return at_menu[P.turned < 0 || P.turned % 2 == 0 ? 2 : 1];
+        int first = t - P.touched < MENU_S && P.game[0] ? 0 : 1;
         return at_menu[P.turned < 0 ? first : P.turned % 3];
     }
     int turned = P.turned < 0 ? P.in_games : P.turned % 3;
@@ -255,7 +264,7 @@ static void turn(double t)
 {
     if (!P.dark) {
         if (P.turned < 0)       /* from the one that is on now */
-            P.turned = P.at == AT_GAME ? P.in_games : !strcmp(page_now(t), "home") ? 1
+            P.turned = P.at == AT_MENU && !strcmp(P.game, "settings-open") ? 0 : P.at == AT_GAME ? P.in_games : !strcmp(page_now(t), "home") ? 1
                      : P.at == AT_MENU && !strcmp(page_now(t), "machine") ? 2 : 0;
         P.turned++;
     }
@@ -272,9 +281,11 @@ static void draw(double t)
     frame f;
     fr_clear(&f);
     if (!P.dark) {
-        const page *p = page_named(page_now(t));
+        const char *name = page_now(t);
+        const page *p = page_named(name);
         static double read_at;
-        if (t - read_at >= 1 || !read_at) {
+        /* (a game's own page, while it tells how it goes, has nothing of this) */
+        if ((t - read_at >= 1 || !read_at) && (P.at != AT_GAME || s->health < 0 || strcmp(name, P.game))) {
             machine_read(s);
             read_at = t;
         }

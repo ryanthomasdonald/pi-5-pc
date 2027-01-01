@@ -12,6 +12,16 @@ static void number(char out[16], int v, const char *unit)
         snprintf(out, 16, "%d%s", v, unit);
 }
 
+/* As much of a map's name as there is room for. */
+static void map_name(frame *f, int x, int y, int room, const char *name, int on)
+{
+    char t[24];
+    snprintf(t, sizeof(t), "%s", name);
+    for (size_t n = strlen(t); n && fr_text_width(1, t) > room; n--)
+        t[n - 1] = 0;
+    fr_text(f, x, y, 1, t, on);
+}
+
 /* "48°C" or "118°F" */
 static void warmth(char out[16], const hub_state *s, int c)
 {
@@ -102,7 +112,7 @@ static void doom(frame *f, const hub_state *s)
         playing(f, s, x, "DOOM", NULL);
         return;
     }
-    fr_text(f, x, 0, 1, s->map, 1);
+    map_name(f, x, 0, FW - x, s->map, 1);
     number(t, s->health, "%");
     if (fr_text_width(4, t) <= FW - x)
         fr_text(f, x, 12, 4, t, 1);
@@ -161,7 +171,7 @@ static void half_life(frame *f, const hub_state *s)
         playing(f, s, 44, "HALF-", "LIFE");
         return;
     }
-    fr_text(f, 44, 0, 1, s->map, 1);
+    map_name(f, 44, 0, FW - 44, s->map, 1);
     fr_fill(f, 44, 15, 11, 3, 1); /* health: a cross */
     fr_fill(f, 48, 11, 3, 11, 1);
     number(t, s->health, "");
