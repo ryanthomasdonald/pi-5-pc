@@ -531,6 +531,11 @@ program to the next. Without a pointer the wheel and a click work as before. It 
 kernel asks the mouse every millisecond (`usbhid.mousepoll=1`; again after a game with another rate), all that it did since the
 last picture counts, and the picture is shown at the next refresh. While only the pointer moves, only the pointer is drawn anew.
 
+**The stats in all games** have a switch in the menu itself, at the foot: on (the whole panel) or off. `HUB_STATS` in `hub.env`.
+Quake and Half-Life go by it whenever they start, whatever their own files say. DOOM does too, but its Options can set the
+stats for DOOM alone, and are read last. So flipping the switch also changes such a choice (`hub-env stats`), and it can be changed
+again in DOOM: whichever was last counts. DOOM's own launcher and menu know nothing of it, and nothing in them was changed.
+
 What can't be set: the LEDs in the case's fans. On the base Pironman 5 they have no wire of their own,
 and are lit while the fan runs.
 

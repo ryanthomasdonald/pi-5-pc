@@ -4,6 +4,7 @@
 #   hub-env load    at start (inittab): /data/hub.env and wifi.conf to /run/hub. Everything reads
 #                   them there, and hub-settings changes them there, so that a change shows at once
 #   hub-env save    and back, when hub-settings is done with a page
+#   hub-env stats   the same when the menu's switch for the stats was flipped: DOOM hears of it too
 #   hub-env login   a new password for root, from standard input (for SSH)
 #
 # On HUBDATA: hub.env (settings), wifi.conf (networks and their passwords), login (root's password,
@@ -30,6 +31,22 @@ use_login() {	# root's password from this line of a file, instead of the image's
 		mount --bind "$RUN/shadow" "$SHADOW"
 }
 
+# DOOM's Options (rdoom/settings.env) are read after everything else: a choice for the stats there, or in an
+# rdoom.env of one's own, becomes what the switch says now. Without one there is nothing to do: DOOM starts
+# from the switch (hub-launch).
+tell_doom() {
+	options=$DATA/DOOM/rdoom/settings.env
+	own='^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}RDOOM_STATS='
+	grep -qs "$own" "$options" "$DATA/DOOM/rdoom.env" || return
+	now=$(. "$RUN/hub.env"; [ "${HUB_STATS:-1}" = 0 ] && echo off || echo verbose)
+	mkdir -p "${options%/*}"
+	{
+		[ -r "$options" ] && grep -v "$own" "$options"
+		echo "RDOOM_STATS=$now"
+	} > "$RUN/doom-options" && keep "$RUN/doom-options" "$options"
+	rm -f "$RUN/doom-options"
+}
+
 case $1 in
 load)
 	mkdir -p "$RUN"
@@ -47,7 +64,7 @@ load)
 	fi
 	[ -r "$DATA/login" ] && use_login "$DATA/login"
 	;;
-save)
+save|stats)
 	writable rw || exit 1
 	if [ -r "$DATA/hub.env" ] && ! tr -d '\r' < "$DATA/hub.env" | sh -n; then
 		cp "$DATA/hub.env" "$DATA/hub.env.bad"	# (somebody's work, even so)
@@ -56,6 +73,7 @@ save)
 	[ -r "$RUN/wifi.conf" ] && keep "$RUN/wifi.conf" "$DATA/wifi.conf"
 	[ -r "$RUN/login" ] && keep "$RUN/login" "$DATA/login"
 	[ -r "$RUN/wifi-log.txt" ] && keep "$RUN/wifi-log.txt" "$DATA/wifi-log.txt"
+	[ "$1" = stats ] && tell_doom
 	cmp -s "$RUN/hub.env" "$DATA/hub.env"
 	ok=$?
 	writable ro
@@ -65,7 +83,7 @@ login)
 	mkpasswd -m sha512 -P 0 > "$RUN/login" && use_login "$RUN/login"
 	;;
 *)
-	echo "usage: hub-env load|save|login" >&2
+	echo "usage: hub-env load|save|stats|login" >&2
 	exit 2
 	;;
 esac

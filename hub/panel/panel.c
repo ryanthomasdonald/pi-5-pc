@@ -267,7 +267,7 @@ static void draw(double t)
     static const struct { const char *id, *name; } titles[] = {
         { "doom", "DOOM" }, { "quake", "QUAKE" }, { "half-life", "HALF-LIFE" },
         { "usb", "USB STICK" }, { "ssd", "INSTALL" }, { "settings", "SETTINGS" },
-        { "off", "SHUT DOWN" } };
+        { "off", "SHUT DOWN" }, { "stats-on", "STATS: ON" }, { "stats-off", "STATS: OFF" } };
     hub_state *s = &P.state;
     frame f;
     fr_clear(&f);

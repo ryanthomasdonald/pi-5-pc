@@ -12,6 +12,7 @@
  *                 or off                 (default /tmp/hub-choice)
  *   HUB_LAST      what was played last: the cursor starts there
  *   HUB_ENV       the hub's settings (default /run/hub/hub.env)
+ *   HUB_ENV_CMD   who keeps them (default /usr/sbin/hub-env)
  *   HUB_NOW       a file for the case's front (hub-panel): "menu" and what is lit
  *   HUB_REDRAW=1  draw every frame, changed or not (tests)
  * and the hardware layer's own (RHL_ROTATE, RHL_MODE...).
@@ -32,6 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define FADE_S 0.25     /* the whole picture, in and out */
@@ -51,7 +53,7 @@ typedef struct {
     int hidden;
 } item;
 
-enum { USB = NGAMES, SSD, SETTINGS, OFF, NITEMS };
+enum { USB = NGAMES, SSD, STATS, SETTINGS, OFF, NITEMS };
 
 static item items[NITEMS] = {
     { .id = "doom", .top = { 255, 214, 96 }, .foot = { 196, 22, 8 } },
@@ -59,6 +61,7 @@ static item items[NITEMS] = {
     { .id = "half-life", .top = { 251, 126, 20 }, .foot = { 251, 126, 20 } },
     { .id = "usb", .name = "COPY GAMES FROM USB", .hidden = 1 },
     { .id = "ssd", .name = "INSTALL ON THE SSD", .hidden = 1 },
+    { .id = "stats", .name = "STATS" },         /* (a switch: it is flipped here) */
     { .id = "settings", .name = "SETTINGS" },
     { .id = "off", .name = "SHUT DOWN" },
 };
@@ -101,9 +104,30 @@ static void title(const item *it, int y0)
     }
 }
 
+static int stats_on(void) { return setting_int("HUB_STATS", 1) != 0; }
+
+/* A small item: its name, and for a switch a box that says how it is (as wide for "ON" as for "OFF"). */
+#define SWITCH_W(sc) ((font_width("OFF") + 8) * (sc))
+static int foot_width(int i, int sc)
+{
+    return font_width(items[i].name) * sc + (i == STATS ? 5 * sc + SWITCH_W(sc) : 0);
+}
+static void foot_item(int i, int x, int sc)
+{
+    const item *it = &items[i];
+    int y = H - 24 + (2 - sc) * FONT_UP / 2;
+    text_at(x, y, sc, it->name, mix(GREY, WHITE, it->lit), 1);
+    if (i == STATS) {
+        static const rgb blue = { 120, 170, 255 };
+        int on = stats_on(), w = SWITCH_W(sc), at = x + foot_width(i, sc) - w;
+        box(at, y - 3 * sc, w, (FONT_UP + 6) * sc, on ? blue : GREY, on ? 0.45f + 0.45f * it->lit : 0.3f + 0.2f * it->lit);
+        text(at + w / 2, y, sc, on ? "ON" : "OFF", on ? mix(WHITE, DARK, it->lit) : mix(LIGHT, WHITE, it->lit), 1);
+    }
+}
+
 static void draw(int chosen, float nope, float bright)
 {
-    int sum = 0, y = 0, wide = 0, small = 0, space = FOOT_GAP;
+    int sum = 0, y = 0, wide = 0, small = 0, space = FOOT_GAP, sc = 2;
     clear();
     for (int i = 0; i < NGAMES; i++)
         sum += items[i].h;
@@ -124,15 +148,17 @@ static void draw(int chosen, float nope, float bright)
     /* the small ones, side by side */
     for (int i = NGAMES; i < NITEMS; i++)
         if (!items[i].hidden) {
-            wide += font_width(items[i].name) * 2;
+            wide += foot_width(i, 2);
             small++;
         }
+    if (wide + (small - 1) * 20 > W - 20)
+        sc = 1, wide /= 2;
     if (wide + (small - 1) * space > W - 20)    /* (all of them, on a narrow screen) */
         space = (W - 20 - wide) / (small - 1);
     for (int i = NGAMES, x = (W - wide - (small - 1) * space) / 2; i < NITEMS; i++)
         if (!items[i].hidden) {
-            int w = font_width(items[i].name) * 2;
-            text(x + w / 2, H - 24, 2, items[i].name, mix(GREY, WHITE, items[i].lit), 1);
+            int w = foot_width(i, sc);
+            foot_item(i, x, sc);
             spot(x - space / 2, H - FOOT_H + 4, w + space, FOOT_H - 4, i, 0);
             x += w + space;
         }
@@ -182,9 +208,47 @@ static int write_choice(const char *id)
     return 0;
 }
 
+/* The stats in all games: on or off. It counts at once; hub-env keeps it on the data drive, and sees to
+ * DOOM, which may have a choice of its own (its Options). Not for each flip: a moment after the last. */
+static struct { pid_t pid; int due; double at; } keep;
+static const char *settings_file(void) { return setting("HUB_ENV", SETTINGS_NOW); }
+static void flip_stats(void)
+{
+    setting_put("HUB_STATS", stats_on() ? "0" : "1");
+    if (settings_write(settings_file(), settings_file()))
+        perror(settings_file());
+    keep.due = 1;
+    keep.at = now() + 0.8;
+}
+/* `all`: waits until it is done. */
+static void keep_stats(int all)
+{
+    const char *program = setting("HUB_ENV_CMD", "/usr/sbin/hub-env");
+    int status = 0;
+    do {
+        if (keep.pid > 0 && waitpid(keep.pid, &status, all ? 0 : WNOHANG) == keep.pid) {
+            if (status)
+                fprintf(stderr, "menu: %s stats: status %d\n", program, status);
+            keep.pid = 0;
+        }
+        if (keep.due && keep.pid <= 0 && (all || now() >= keep.at)) {
+            keep.due = 0;
+            keep.pid = fork();
+            if (keep.pid == 0) {
+                signal(SIGTERM, SIG_DFL);
+                signal(SIGINT, SIG_DFL);
+                execl(program, program, "stats", (char *)NULL);
+                _exit(127);
+            }
+        }
+    } while (all && keep.pid > 0);
+}
+
 /* What is lit, for the front of the case. */
 static void tell(const char *id)
 {
+    if (!strcmp(id, items[STATS].id))
+        id = stats_on() ? "stats-on" : "stats-off";
     const char *path = setting("HUB_NOW", NULL);
     FILE *f = path ? fopen(path, "w") : NULL;
     if (!f)
@@ -211,7 +275,7 @@ int main(void)
     }
     look_for_disks();
     items[at].lit = 1;
-    settings_read(setting("HUB_ENV", SETTINGS_NOW));
+    settings_read(settings_file());
     if (open_screen()) {
         fprintf(stderr, "menu: no display\n");
         return 1;
@@ -256,13 +320,17 @@ int main(void)
                 tell(items[at].id);
             }
             changed = 1;
-            if (enter && (at >= NGAMES || items[at].note.ready)) {
+            if (enter && at == STATS) {
+                flip_stats();
+                tell(items[at].id);
+            } else if (enter && (at >= NGAMES || items[at].note.ready)) {
                 chosen = write_choice(items[at].id) == 0;
                 leaving = now();
             } else if (enter)
                 refused = now();
         }
         double t = now();
+        keep_stats(0);
         if (t - looked >= 1 && !chosen) {
             looked = t;
             if (look_for_disks()) {
@@ -303,6 +371,7 @@ int main(void)
         if (chosen && bright == 0)
             break;
     }
+    keep_stats(1);
     pointer_close();
     ri_shutdown();
     rv_shutdown();

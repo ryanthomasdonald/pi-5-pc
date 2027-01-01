@@ -77,20 +77,31 @@ tidy() {	# tidy SESSION
 	mountpoint -q "$DATA" && mount -o remount,ro "$DATA" 2>> "$LOG"
 }
 
-# Where the sound goes, if the hub's settings say so: into the game's settings file, or rather a
-# copy of it that stands in its place while the game runs. ("auto": as the game's own file says.)
-sound() {	# sound NAME.env VARIABLE
-	want=$(. /run/hub/hub.env 2>/dev/null; echo "${HUB_SOUND:-auto}")
-	[ "$want" != auto ] && [ -f "/boot/$1" ] || return
-	{ cat "/boot/$1"; echo; echo "$2=$want"; } > "/run/hub/$1" && mount --bind "/run/hub/$1" "/boot/$1"
+# What the hub's settings say for all games, added to the game's settings file, or rather to a copy of it
+# that stands in its place while the game runs. Sound: "auto" is as the game's own file says. Stats: on or
+# off; in DOOM that is only what it starts from, its Options (rdoom/settings.env) are read later. Flipping
+# the hub's switch changes those too: "hub-env stats".
+adjust() {	# adjust NAME.env SOUND_VARIABLE STATS_VARIABLE
+	[ -f "/boot/$1" ] || return
+	{
+		cat "/boot/$1"
+		echo
+		(
+			. /run/hub/hub.env 2>/dev/null
+			[ "${HUB_SOUND:-auto}" = auto ] || echo "$2=$HUB_SOUND"
+			[ "${HUB_STATS:-1}" = 0 ] && echo "$3=off" || echo "$3=verbose"
+		)
+	} > "/run/hub/$1" && mount --bind "/run/hub/$1" "/boot/$1"
 }
 
 play() {	# play GAME
 	case $1 in
 	doom)		run=/usr/bin/rdoom-launch; from=/usr/share/hub/doom
-			env=rdoom.env; card=RDOOM_AUDIO_CARD ;;
-	quake)		run=/usr/bin/rquake-launch; from=$DATA/Quake; env=rquake.env; card=RQUAKE_AUDIO_CARD ;;
-	half-life)	run=/usr/bin/rhl-launch; from=$DATA/Half-Life; env=rhl.env; card=RHL_AUDIO_CARD ;;
+			env=rdoom.env; card=RDOOM_AUDIO_CARD; stats=RDOOM_STATS ;;
+	quake)		run=/usr/bin/rquake-launch; from=$DATA/Quake; env=rquake.env
+			card=RQUAKE_AUDIO_CARD; stats=RQUAKE_STATS ;;
+	half-life)	run=/usr/bin/rhl-launch; from=$DATA/Half-Life; env=rhl.env
+			card=RHL_AUDIO_CARD; stats=RHL_STATS ;;
 	esac
 	log "$1: starting"
 	head -c 64 /dev/zero > "$HUB_STATUS"
@@ -99,7 +110,7 @@ play() {	# play GAME
 		log "$1: can't mount $from"
 		return
 	fi
-	sound "$env" "$card" 2>> "$LOG"
+	adjust "$env" "$card" "$stats" 2>> "$LOG"
 	# (a session of its own, to find all of it again afterwards)
 	setsid "$run" < /dev/tty1 > /dev/tty1 2>&1 &
 	session=$!
