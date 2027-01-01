@@ -499,7 +499,8 @@ Each ends with something to try.
    The fans through the kernel's real drivers on pretend pins (`emulate.py --fans`), from 39 to 76 degrees,
    PWM ones in the case as well; their overlay merges into both Pi 5 device trees. **On a real Pi 5 (30 December
    2026, in the case): the front screen, the lights, both fans and the power button; and Wi-Fi, WPA2 at 5 GHz, once its chip was
-   set as in Raspberry Pi OS ("Network", below).***
+   set as in Raspberry Pi OS ("Network", below); since then also the mouse, the colours of one's own, the 12-hour clock, and DOOM
+   against a standalone Pi over the network.***
 6. **HD.** Quake and Half-Life in the screen's own resolution, at 60 frames a second.
    *Built: the sizes, true widescreen in Quake, the display chip for all three, 4K screens at 1080p, and Quake drawn on
    all four cores. On a PC, all 38 maps of Quake and all 125 of Half-Life run in 1920x1200 without a memory error. Quake's

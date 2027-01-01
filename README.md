@@ -1,213 +1,102 @@
-# Pironman 5
+# Pi 5 PC
 
-Pironman 5 case
+A Raspberry Pi 5 in a [Pironman 5](https://www.sunfounder.com/) case that turns on into a menu of three
+classic shooters, and nothing else.
 
-Quick Links:
+![The menu: Raspberry DOOM, Raspberry Quake, Raspberry Half-Life](docs/images/menu.png)
 
-- [Pironman 5](#pironman-5)
-  - [About Pironman5](#about-pironman5)
-  - [Links](#links)
-  - [Installation](#installation)
-  - [Update](#update)
-  - [Troubleshooting](#troubleshooting)
-  - [Compatible Systems](#compatible-systems)
-    - [Ubuntu 24.04 server eth0 and wifi not work](#ubuntu-2404-server-eth0-and-wifi-not-work)
-    - [Debug](#debug)
-  - [About SunFounder](#about-sunfounder)
-  - [Contact us](#contact-us)
+It is an operating system of its own, built with [Buildroot](https://buildroot.org/): no desktop, no package
+manager, and nothing in the background but what the case and the network need. The games draw straight to the
+screen and read the mouse and keyboard straight from the kernel.
 
-## About Pironman5
+## What it does
 
-## Links
+* **Three games, side by side:** [Raspberry DOOM](https://github.com/ryanthomasdonald/raspberry-doom),
+  [Raspberry Quake](https://github.com/ryanthomasdonald/raspberry-quake) and
+  [Raspberry Half-Life](https://github.com/ryanthomasdonald/raspberry-half-life).
+* **HD at 60 frames a second.** Quake and Half-Life run in up to 1920x1200, in widescreen, drawn by all four
+  cores. On a Pi 5, an average frame takes about 7 ms in Quake and 7 to 9 ms in Half-Life; 60 FPS allows 16.7.
+* **The case joins in.** Its little screen shows health, armor and ammo while you play, and its lights take the game's
+  color and flash when you're hurt. The fans follow the temperature. Holding the power button shuts down properly.
+* **Settings on the TV**, with a mouse or a keyboard: fans, lights, front screen, network and Wi-Fi, sound,
+  mouse, clock.
+* **Made to have its plug pulled.** The system is never written to, and your drive only for the moment that something is
+  saved.
+* **Newer versions keep your things.** Write a new image onto the same card, and your games, saves and settings
+  are still there.
 
-- SunFounder Online Store &emsp; <https://www.sunfounder.com/>
-- Documentation &emsp; <https://docs.sunfounder.com/projects/pironman5/en/latest/>
+![The case's front screen: the clock, Quake and Half-Life](docs/images/front.png)
 
-## Installation
+| | |
+|---|---|
+| ![Settings for the case's lights](docs/images/lights.png) | ![Mixing a color, 0 to 255 for each channel](docs/images/user-color.png) |
 
-```bash
-curl -sSL "https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh" | sudo bash
-```
+## What you need
 
-To install PiPower5 as a plugin alongside Pironman 5, append `--pipower5`:
+* A **Raspberry Pi 5**, a keyboard and a mouse, and a screen with HDMI. 1920x1200 and 1920x1080 are best; a 4K screen
+  runs at 1080p.
+* An **SD card** with 4 GB or more.
+* **Your own copies of the games.** Only DOOM's shareware episode is built in.
+* The **SunFounder Pironman 5** case, if you want the front screen, the lights and the case fans. Without it, everything
+  else works the same.
+* For sound: a TV or monitor that plays it over HDMI, or a USB sound card. The Pi 5 has no headphone jack.
 
-```bash
-curl -sSL "https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh" | sudo bash -s -- --pipower5
-```
+## Getting started
 
-To install without the web dashboard (pm_dashboard is not installed), append `--no-dashboard`:
-
-```bash
-curl -sSL "https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh" | sudo bash -s -- --no-dashboard
-```
-
-The monitoring, OLED, fan and PiPower 5 functions keep working; the service logs
-`PM Dashboard not found skipping` and there is no web page on port 34001.
-The choice is remembered in `/opt/<app>/.no_dashboard` and later installs and
-`pironman5 update` skip the dashboard too; delete that file to install it again.
-(`pironman5 -rd` also writes the marker when it removes the dashboard.)
-
-> **For users in mainland China (Gitee mirror):** append `--cn` to download the installer and all resources from Gitee instead of GitHub:
->
-> ```bash
-> curl -sSL "https://gitee.com/sunfounder/pironman5/raw/v1/install.sh" | sudo bash -s -- --cn
-> ```
->
-> With PiPower5 plugin:
->
-> ```bash
-> curl -sSL "https://gitee.com/sunfounder/pironman5/raw/v1/install.sh" | sudo bash -s -- --cn --pipower5
-> ```
-
-> If your system does not support piping directly into `bash`, download the script first and then run it:
->
-> ```bash
-> curl -sSL "https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh" -o install.sh
-> sudo bash install.sh
-> ```
->
-> With PiPower5 plugin:
->
-> ```bash
-> curl -sSL "https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh" -o install.sh
-> sudo bash install.sh --pipower5
-> ```
-
-> **For Pro Max:** The Pro Max includes a 4.3" touchscreen and can auto-launch the dashboard on boot. We recommend switching the touchscreen mode from the default **Mouse Emulation** to **Multitouch** — this enables phone/tablet-like touch gestures and makes the dashboard much easier to use.
->
-> 1. **Raspberry Pi Icon** >> **Preferences** >> **Control Centre**
-> 2. Select **Screen** tab
-> 3. Long press / right click on **DSI-2**
-> 4. Select **Touchscreen** >> **Mode** >> **Multitouch**
-
-## Update
-
-<https://github.com/sunfounder/pironman5/blob/main/CHANGELOG.md>
-
-## Troubleshooting
-
-If InfluxDB (history / dashboard data logging) stops working after an update, run the built-in doctor:
+There is no ready-made image to download: you build it, on a Linux computer with about 15 GB of free space and
+[what Buildroot needs](https://buildroot.org/downloads/manual/manual.html#requirement). The first time takes long, as it
+compiles everything, the compiler included.
 
 ```bash
-sudo pironman5 doctor          # report only
-sudo pironman5 doctor --fix    # report and repair
+git clone https://github.com/ryanthomasdonald/pi-5-pc
+cd pi-5-pc
+git submodule update --init --depth 1
+hub/build.sh
 ```
 
-It checks and repairs the problems that are usually left behind by upgrading an old 1.2.x installation:
+1. Write `output-hub/images/sdcard.img` to the card with Raspberry Pi Imager ("Use custom").
+2. Start the Pi with it once. That turns the rest of the card into a drive called **HUBDATA**. DOOM's shareware episode
+   can be played right away.
+3. Put the card into your computer and copy your games to HUBDATA:
 
-- duplicate TOML keys in `/etc/influxdb/influxdb.conf` - `influxd` refuses to start with `Key 'http.log-enabled' has already been defined`
-- `/var/lib/influxdb` not owned by the `influxdb` user - `influxdb.service` dies with `permission denied`
-- `influxdb.service` / `pironman5.service` not enabled or not running
-- `/opt/pironman5` and `/var/log/pironman5` ownership
+   | Game | Folder | What goes there |
+   |---|---|---|
+   | DOOM | `DOOM/WADs` | `DOOM.WAD`, `DOOM2.WAD`, add-ons |
+   | Quake | `Quake/CD` or `Quake/id1` | the image of your CD (`.cue` and `.bin`), or the `id1` folder |
+   | Half-Life | `Half-Life/valve` | the `valve` folder, for example from Steam, saved games included |
 
-Re-running the installer performs the same repair:
+4. Put it back into the Pi and play. The menu says what a game still needs.
 
-```bash
-curl -sSL "https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh" | sudo bash
-```
+You can also put the games on a USB stick and let the menu copy them.
 
-Upgrading an old 1.2.x installation also leaves its history behind: 1.2.x stored it in the InfluxDB database `pironman5`, while this version uses one database per product (`pironman5-max`, `pironman5-mini`, ...). Copy it over with:
+> **The image you build this way is for development.** It has SSH on, with the password `hub` for `root`. Change it in
+> Settings > Network before the Pi is in a network you share with others.
 
-```bash
-sudo pironman5 migrate-history            # report what can be copied
-sudo pironman5 migrate-history --yes      # copy it
-```
+## How far it is
 
-It copies only the points inside the configured retention window and older than the oldest point already in the target database (so newer data is never overwritten), never deletes anything, and runs automatically at the end of the installation (`--skip-history-migration` opts out).
+**Tried on a real Pi 5 in the case:** all three games, the front screen, lights, fans and power button, Wi-Fi, the
+settings with a mouse, and DOOM against another Pi over the network.
 
-## Compatible Systems
+**Only tried in an emulator so far:** installing it on an SSD in the case, and copying games from a USB stick.
 
-Operate Systems that passed the test on the Raspberry Pi 5:
+**Not tried yet:** PWM fans with four wires in the case (they need some soldering, see
+[`docs/HUB.md`](docs/HUB.md)), and an image without a login (`HUB_RELEASE=1 hub/build.sh`).
 
-Operate System | Release Date | Compatible
-:---   | :---: | :---: 
-Raspberry Pi OS Desktop - bookworm (64 bit) | 2024-11-19 | &#x2705;
-Raspberry Pi OS Desktop - bookworm (32 bit) | 2024-11-19 |  &#x2705;
-Raspberry Pi OS Full - bookworm (64 bit) | 2024-11-19 |  &#x2705;
-Raspberry Pi OS Full - bookworm (32 bit) | 2024-11-19 |  &#x2705;
-Raspberry Pi OS lite - bookworm (64 bit) | 2024-11-19 |  &#x2705;
-Raspberry Pi OS lite - bookworm (64 bit) | 2024-11-19 |  &#x2705;
-Ubuntu Desktop 24.04.1 LTS (64 bit) | 2024-08-29 |  &#x2705;
-Ubuntu Server 24.04.1 LTS (64 bit) | 2024-10-10 |  &#x2705;
-Ubuntu Desktop 24.10 (64 bit) | 2024-10-10 |   &#x2705;
-Ubuntu Server 24.10 (64 bit) | 2024-08-29 |   &#x2705;
-Kali Linux | 2024-08-27 | &#x2705;
-Home Assistant OS 14.0 | 2024-12-03 | &#x2705;
-Homebridge bookworm (64 bit) | 2024-05-03 | &#x2705;
-Homebridge bookworm (64 bit) | 2024-05-03 | &#x2705;
-Batocera Linux | 2024-07-31 | &#x2705;
-Debian Trixie (64 bit) | 2026-09-14 | &#x2705;
+## How it's put together
 
-### Ubuntu 24.04 server eth0 and wifi not work
+| | |
+|---|---|
+| [`docs/HUB.md`](docs/HUB.md) | everything in detail: what was decided, why, and what was measured |
+| `hub/` | the system: the menu, the settings, the case, the image, and an emulator to test it in |
+| `games/` | the three games, as submodules |
+| the rest | [SunFounder's software for the Pironman 5](docs/PIRONMAN5.md) for Raspberry Pi OS, which this project started from. Nothing of it runs here. |
 
-https://www.reddit.com/r/Ubuntu/comments/1d0s8v5/ubuntu_2404_server_on_my_raspberry_pi_5_and_eth0/
+Without a Pi, `hub/test/emulate.py` starts the real image in QEMU, presses keys, moves the mouse and takes pictures.
 
+## Licenses
 
-### Debug
+SunFounder's software and this repository are under the [GPL, version 2](LICENSE). The games are programs of their own, each with its
+own license; Half-Life's game code is Valve's SDK, so an image with it in may be given away, but not sold.
 
-Clone the dependency you want to debug or edit
-
-```bash
-git clone https://github.com/sunfounder/pironman5.git
-git clone https://github.com/sunfounder/pm_dashboard.git
-git clone https://github.com/sunfounder/pm_auto.git
-git clone https://github.com/sunfounder/sf_rpi_status.git
-```
-
-Make adjustments, and manually install the package
-
-```bash
-# install from folder
-sudo /opt/pironman5/venv/bin/pip3 uninstall pironman5 -y && sudo /opt/pironman5/venv/bin/pip3 install ~/pironman5 --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall pm_dashboard -y && sudo /opt/pironman5/venv/bin/pip3 install ~/pm_dashboard --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall pm_auto -y && sudo /opt/pironman5/venv/bin/pip3 install ~/pm_auto --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall sf_rpi_status -y && sudo /opt/pironman5/venv/bin/pip3 install ~/sf_rpi_status --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall pipower5 -y && sudo /opt/pironman5/venv/bin/pip3 install ~/pipower5 --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-
-# install from github repo
-sudo /opt/pironman5/venv/bin/pip3 uninstall sf_rpi_status -y && sudo /opt/pironman5/venv/bin/pip3 install git+https://github.com/sunfounder/sf_rpi_status.git --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall pipower5 -y && sudo /opt/pironman5/venv/bin/pip3 install git+https://github.com/sunfounder/pipower5.git --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall pm_auto -y && sudo /opt/pironman5/venv/bin/pip3 install git+https://github.com/sunfounder/pm_auto.git@1.4.x --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-sudo /opt/pironman5/venv/bin/pip3 uninstall pm_dashboard -y && sudo /opt/pironman5/venv/bin/pip3 install git+https://github.com/sunfounder/pm_dashboard.git@1.3.x --no-build-isolation && sudo chown -R pironman5:pironman5 /opt/pironman5
-```
-
-
-Start/stop the service for debug
-
-```bash
-sudo systemctl stop pironman5.service
-sudo systemctl start pironman5.service
-sudo systemctl restart pironman5.service
-sudo -u pironman5 /opt/pironman5/venv/bin/python3
-
-journalctl -xefu pironman5.service
-sudo systemctl restart pironman5.service && journalctl -xefu pironman5.service
-```
-
-## About SunFounder
-
-SunFounder is a company focused on STEAM education with products like open source robots, development boards, STEAM kit, modules, tools and other smart devices distributed globally. In SunFounder, we strive to help elementary and middle school students as well as hobbyists, through STEAM education, strengthen their hands-on practices and problem-solving abilities. In this way, we hope to disseminate knowledge and provide skill training in a full-of-joy way, thus fostering your interest in programming and making, and exposing you to a fascinating world of science and engineering. To embrace the future of artificial intelligence, it is urgent and meaningful to learn abundant STEAM knowledge.
-
-## Contact us
-
-website:
-    www.sunfounder.com
-
-E-mail:
-    service@sunfounder.com
-
-## Install fixes (ultra test branch)
-
-- The PiPower 5 driver is now installed from the prebuilt module and overlay for
-  the running kernel (pipower5 release assets, `scripts/install_pipower5_driver.sh`)
-  when one exists; only otherwise does it build from source. This also covers
-  Raspberry Pi OS Bookworm 32-bit on a Pi 5, where the 64-bit kernel headers
-  cannot be installed (`linux-headers-...:arm64` needs `gcc-12:arm64` on an armhf
-  userland). The source fallback adds the arm64 architecture, runs `apt-get update`
-  and retries the header install.
-- Newer sudo (1.9.17p2-6 and later) no longer keeps `/usr/local/bin` in
-  `secure_path`, so `sudo pironman5` / `sudo pipower5` returned command not found.
-  The installer now also links both CLIs into `/usr/bin`, the CLI calls sudo with
-  its absolute path, and uninstall removes both symlinks.
-- `--pm-auto-branch <branch>` overrides the pm_auto branch (default `v2`), for
-  testing a fix branch without merging it.
+DOOM and Quake belong to id Software, Half-Life to Valve. This is a fan project, and has nothing to do with them, with
+SunFounder or with Raspberry Pi Ltd.
