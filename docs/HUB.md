@@ -133,10 +133,9 @@ keep working as images of their own.
   two Pis with nothing but a cable.
 * **DOOM's multiplayer plays with the standalone Raspberry DOOM from v2.0.1 on**: the lobby compares the version of the game
   itself (`LAN_GAME_VERSION`), not of the image.
-* **Each game is pinned to a commit**, since 1 January 2027 to the newest of each one's branch, which are not in their `main` yet: DOOM
-  470d199 (`v2.0.2-display`), Quake 41636fd (`claude/pi-5-pc-improvements`), Half-Life 3c464b6
-  (`claude/beautiful-dirac-sk4hvj`). Keep those branches until they are merged and the hub has moved to `main`: a commit that no branch has
-  can't be fetched any more. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,
+* **Each game is pinned to a commit**: Quake (5a71d46) and Half-Life (0107928) to their `main`, since 1 January 2027. DOOM is still at
+  470d199, on its branch `v2.0.2-display`. Keep that branch until it is merged and the hub has moved to DOOM's `main`: a commit that no
+  branch has can't be fetched any more, and after a squash `main` doesn't have it. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,
   build, commit. If a patch in `hub/patches` doesn't fit any more, the build stops there.
 
 `src/platform` has drifted into three copies. DOOM's and Quake's are nearly the same;
