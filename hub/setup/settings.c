@@ -141,14 +141,6 @@ enum { SCROLLS = 999, PLACE_BACK, PLACE_OK };   /* (a page's own ones are its ro
 enum { LESS = -1, ALL_OF_IT, MORE, SLIDE };     /* parts: hold LESS and MORE, drag SLIDE */
 static int over, part, wheels;
 
-/* A value gets wider or narrower while somebody turns it, and the "<" before it moves; with other rows
- * coming and going, all of its row does. Whoever doesn't move the mouse still means that one. */
-static struct { int id, part, x, y; } aimed = { .id = -1 };
-static int still_aimed(void)
-{
-    return aimed.part && pointer_on() && abs(pointer_x() - aimed.x) < 8 && abs(pointer_y() - aimed.y) < 8;
-}
-
 static int mouse(const ri_event *ev)
 {
     static int grabbed = -1, grabbed_part;
@@ -167,24 +159,17 @@ static int mouse(const ri_event *ev)
     case P_PRESSED:
         if (!pointer_on())
             return KEY_ENTER;
-        over = pointer_spot(&part);
-        if (still_aimed())
-            over = aimed.id, part = aimed.part;
-        else {
-            aimed.id = over, aimed.x = pointer_x(), aimed.y = pointer_y();
-            aimed.part = part == LESS || part == MORE ? part : 0;
-        }
-        grabbed = over, grabbed_part = part;
+        grabbed = over = pointer_spot(&part);
+        grabbed_part = part;
         return over == PLACE_BACK ? KEY_ESC : over == PLACE_OK ? KEY_ENTER : over >= 0 ? M_CLICK : 0;
     case P_MOVED:
         if (pointer_held() && grabbed >= 0 && grabbed_part == SLIDE) {
             over = grabbed, part = SLIDE;
             return M_DRAG;
         }
-        if (was && still_aimed())
-            return 0;
         at = pointer_spot(&p);
         if (at == over && was) {
+            fresh |= part != p; /* (a button is lit when the arrow is on it) */
             part = p;
             return 0;
         }
@@ -204,7 +189,6 @@ static int arrives;             /* a page of rows was opened: what is under the 
 static void new_page(void)
 {
     over = -1, part = ALL_OF_IT, fresh = arrives = 1;
-    aimed.part = 0;
     spots_clear();
 }
 static int key(int *again)
@@ -248,10 +232,12 @@ static int key(int *again)
             return M_OVER;
         }
     }
-    if (still_aimed() && pointer_again()) {
-        over = aimed.id, part = aimed.part;
-        *again = fresh = 1;
-        return M_CLICK;
+    if (over >= 0 && over < PLACE_BACK && (part == LESS || part == MORE) && pointer_again()) {
+        int p;
+        if (pointer_spot(&p) == over && p == part) {
+            *again = fresh = 1;
+            return M_CLICK;
+        }
     }
     return 0;
 }
@@ -331,10 +317,6 @@ static void hint(const char *s, int warn)
 static void right(int x, int y, int sc, const char *s, rgb c)
 {
     text_at(x - font_width(s) * sc, y, sc, s, c, 1);
-}
-static void typed_right(int x, int y, int sc, const char *s, rgb c)
-{
-    typed_at(x - font_width_typed(s) * sc, y, sc, s, c, 1);
 }
 static void bar(int y, int h, int lit)  /* behind the row that is chosen */
 {
@@ -534,6 +516,7 @@ typedef struct {
     int (*here)(void);                  /* only then is it there */
     int net;                            /* hub-net has to know */
     int typed;                          /* `says` in upper and lower case */
+    int instead;                        /* never there together with one above it */
 } row;
 
 static int fahrenheit(void) { return !strcmp(setting_of("HUB_TEMPERATURE", "C"), "F"); }
@@ -800,9 +783,62 @@ static void turn(const row *r, int step)
     }
 }
 
+/* The right side of a row: a box, as wide for all of them, and the value in its middle. What can be turned
+ * has a button at each end; what opens a page says so at the right one. */
+#define BOX_W (WIDE - 376)              /* (376: the longest name on the left) */
+#define BUTTON_W 36
+static void button(int x, int y, int h, const char *s, int id, int which, int lit)
+{
+    int there = lit && pointer_on() && over == id && part == which;
+    box(x, y + 7 - h / 2, BUTTON_W, h, lit ? BLUE : GREY, there ? 0.95f : lit ? 0.45f : 0.38f);
+    text(x + BUTTON_W / 2, y, 3, s, there ? DARK : lit ? WHITE : LIGHT, 1);
+}
+static void value_box(const row *x, int id, int y, int high, int lit)
+{
+    int h = high - 6 < 30 ? high - 6 : 30, x1 = (W + WIDE) / 2, x0 = x1 - BOX_W, has, sc = 3, w, left;
+    int turns = x->what == R_PICK || x->what == R_NUMBER || x->what == R_COLOUR;
+    int room = BOX_W - 2 * BUTTON_W - 10;
+    char t[64];
+    rgb swatch, c = lit ? WHITE : LIGHT;
+    value_text(x, t, &swatch, &has);
+    if (turns) {
+        button(x0, y, h, "<", id, LESS, lit);
+        button(x1 - BUTTON_W, y, h, ">", id, MORE, lit);
+        spot(x0, y + 7 - high / 2, BUTTON_W, high, id, LESS);
+        spot(x1 - BUTTON_W, y + 7 - high / 2, BUTTON_W, high, id, MORE);
+        box(x0 + BUTTON_W + 2, y + 7 - h / 2, BOX_W - 2 * BUTTON_W - 4, h, lit ? BLUE : GREY, 0.22f);
+    } else {
+        box(x0, y + 7 - h / 2, BOX_W, h, lit ? BLUE : GREY, 0.22f);
+        text(x1 - BUTTON_W / 2, y, 3, ">", lit ? BLUE : GREY, 1);
+    }
+    if (has) {                          /* (always at the same place, whatever is beside it) */
+        box(x0 + BUTTON_W + 10, y - 1, 32, 17, GREY, 1);
+        box(x0 + BUTTON_W + 11, y, 30, 15, swatch, 1);
+        room -= 2 * 42;
+    }
+    do
+        w = (x->typed ? font_width_typed(t) : font_width(t)) * sc;
+    while (w > room && --sc);
+    sc = sc ? sc : 1;
+    y += (3 - sc) * FONT_UP / 2;
+    left = (x0 + x1 - w) / 2;
+    if (x->what == R_USER) {            /* (three numbers, each in a column of its own) */
+        const int n[3] = { (int)swatch.r, (int)swatch.g, (int)swatch.b };
+        for (int i = 0; i < 3; i++) {
+            snprintf(t, sizeof(t), "%d", n[i]);
+            right((x0 + x1) / 2 + sc * (9 + (i - 1) * 25), y, sc, t, c);
+        }
+    } else if (x->typed)
+        typed_at(left, y, sc, t, c, 1);
+    else
+        text_at(left, y, sc, t, c, 1);
+}
+
 static void rows(const char *title, const row *r, int n, void (*live)(char *out, size_t size))
 {
-    int at = 0, again;
+    int at = 0, again, most = 0;        /* most: that can be there at once. Their places never change */
+    for (int i = 0; i < n; i++)
+        most += !r[i].instead;
     new_page();
     for (int k; !stop;) {
         int seen[24], m = 0, y0, high, lit = 0;
@@ -847,40 +883,16 @@ static void rows(const char *title, const row *r, int n, void (*live)(char *out,
         if (!time_to_draw(1))
             continue;
         begin(title);
-        high = (H - 170) / m < 42 ? (H - 170) / m : 42;
-        y0 = 100 + (H - 170 - high * m) / 4;
+        high = (H - 170) / most < 42 ? (H - 170) / most : 42;
+        y0 = 100 + (H - 170 - high * most) / 4;
         for (int i = 0; i < m; i++) {
             const row *x = &r[seen[i]];
-            int y = y0 + i * high, l = (W - WIDE) / 2, e = l + WIDE, on = i == lit, has;
-            char t[64];
-            rgb c = on ? WHITE : LIGHT, swatch;
+            int y = y0 + i * high, l = (W - WIDE) / 2, on = i == lit;
             bar(y, high < 36 ? high : 36, on);
             spot(l - 14, y + 7 - high / 2, WIDE + 28, high, seen[i], ALL_OF_IT);
-            text_at(l, y, 3, x->label, c, 1);
-            value_text(x, t, &swatch, &has);
-            if (x->what == R_BACK)
-                continue;
-            int turns = x->what != R_PAGE && x->what != R_USER;
-            if (turns && on) {
-                right(e, y, 3, ">", BLUE);
-                spot(e - 26, y + 7 - high / 2, 40, high, seen[i], MORE);
-            } else if (!turns)
-                right(e, y, 3, ">", on ? BLUE : GREY);
-            e -= 26;
-            int w = (x->typed ? font_width_typed(t) : font_width(t)) * 3;
-            if (x->typed)
-                typed_right(e, y, 3, t, c);
-            else
-                right(e, y, 3, t, c);
-            if (has) {
-                w += 44;
-                box(e - w, y - 1, 32, 17, GREY, 1);
-                box(e - w + 1, y, 30, 15, swatch, 1);
-            }
-            if (on && turns) {
-                text_at(e - w - 26, y, 3, "<", BLUE, 1);
-                spot(e - w - 40, y + 7 - high / 2, 40, high, seen[i], LESS);
-            }
+            text_at(l, y, 3, x->label, on ? WHITE : LIGHT, 1);
+            if (x->what != R_BACK)
+                value_box(x, seen[i], y, high, on);
         }
         if (live) {
             char t[128] = "";
@@ -954,7 +966,7 @@ static void cooling(void)
           .step = 5, .unit = "%", .here = fan_auto },
         { R_PICK, "CASE FAN TYPE", "2: THE ONES THAT CAME WITH THE CASE. 4: PWM FANS, SIGNAL ON GPIO 18",
           "HUB_CASE_FANS_WIRES", "2", .options = WIRES },
-        { R_PICK, "CASE FANS", "THE TWO IN THE CASE, ALWAYS TOGETHER", "HUB_CASE_FANS", "auto", .options = CASES, .here = two_wires },
+        { R_PICK, "CASE FANS", "THE TWO IN THE CASE, ALWAYS TOGETHER", "HUB_CASE_FANS", "auto", .options = CASES, .here = two_wires, .instead = 1 },
         { R_PICK, "CASE FANS", "THE TWO IN THE CASE, ALWAYS TOGETHER", "HUB_CASE_FANS_SPEED", "auto", .options = FAN,
           .here = four_wires },
         { R_NUMBER, "  START AT", "THEY STOP AGAIN A LITTLE BELOW", "HUB_CASE_FANS_FROM", "45", .least = 30, .most = 70, .step = 1,
@@ -964,7 +976,7 @@ static void cooling(void)
         { R_NUMBER, "  SLOWEST", "MOST PWM FANS NEED 20% TO KEEP TURNING", "HUB_CASE_FANS_LEAST", "20", .least = 20, .most = 100,
           .step = 5, .unit = "%", .here = rear_auto },
         { R_NUMBER, "  START AT", "THEY STOP AGAIN A LITTLE BELOW", "HUB_CASE_FANS_AT", "60", .least = 30, .most = 75, .step = 1,
-          .unit = "T", .here = cases_auto },
+          .unit = "T", .here = cases_auto, .instead = 1 },
         { R_PICK, "SSD COUNTS TOO", "A WARM SSD STARTS THE FANS AS WELL", "HUB_FAN_SSD", "1", .options = YES_NO, .here = any_auto },
         { .what = R_BACK, .label = "BACK" } };
     rows("COOLING", r, COUNT(r), cooling_now);
@@ -981,7 +993,6 @@ static int own_colours(void)
     const char *s = setting_of("HUB_LIGHTS_STYLE", "game");
     return !strcmp(s, "still") || !strcmp(s, "breathe") || !strcmp(s, "flow");
 }
-static int no_colours(void) { return !own_colours(); }
 static int lights_move(void)
 {
     const char *s = setting_of("HUB_LIGHTS_STYLE", "game");
@@ -996,6 +1007,8 @@ static void user_colours(void)
     rows("USER COLORS", r, COUNT(r), NULL);
 }
 
+static void user_says(char *out, size_t n) { snprintf(out, n, "EDIT"); }
+
 static void lights(void)
 {
 #define PICK_COLOUR "LEFT AND RIGHT, OR ENTER FOR ALL OF THEM"
@@ -1007,8 +1020,7 @@ static void lights(void)
         { R_COLOUR, "  LIGHT 2", PICK_COLOUR, "HUB_LIGHT_2", "", .here = own_colours },
         { R_COLOUR, "  LIGHT 3", PICK_COLOUR, "HUB_LIGHT_3", "", .here = own_colours },
         { R_COLOUR, "  LIGHT 4", PICK_COLOUR, "HUB_LIGHT_4", "", .here = own_colours },
-        { R_PAGE, "USER COLORS", "SIX OF YOUR OWN, TO PICK ABOVE", .open = user_colours, .here = own_colours },
-        { R_PAGE, "USER COLORS", "SIX OF YOUR OWN, FOR STILL, BREATHING AND FLOWING", .open = user_colours, .here = no_colours },
+        { R_PAGE, "USER COLORS", "SIX OF YOUR OWN, FOR STILL, BREATHING AND FLOWING", .open = user_colours, .says = user_says },
         { R_NUMBER, "SPEED", "HOW FAST THEY MOVE", "HUB_LIGHTS_SPEED", "50", .least = 5, .most = 100, .step = 5, .unit = "%",
           .here = lights_move },
         { R_PICK, "WHILE PLAYING", "HOLDING STILL COSTS THE GAME NOTHING AT ALL", "HUB_LIGHTS_GAMES", "still", .options = PLAYING },

@@ -523,9 +523,9 @@ with the mouse. While one is open all four lights of the case show it, whatever 
 In `hub.env`: `HUB_LIGHTS_USER_3=20c0ff`, and `user3` where a colour goes.
 
 **The mouse** works in the menu, the settings and the pages for drives (`menu/pointer.c`). What it points at is lit, a
-click is Enter, the right button (or the one for "back") Escape; it drags the colours and the lists' scroll bar, holds the small
-arrows for more, and the wheel turns lists. The arrows sit close to the value, so they move when it gets longer or shorter; until the
-mouse moves, further clicks still mean the one that was clicked. Its speed goes from 10% to 300%; at 50%, as it comes, one step of the
+click is Enter, the right button (or the one for "back") Escape; it drags the colours and the lists' scroll bar, holds the values'
+buttons for more, and the wheel turns lists. Each value is in the middle of a box, all of
+them as wide, with a button for less and one for more at its ends: nothing moves while one clicks. The pointer's speed goes from 10% to 300%; at 50%, as it comes, one step of the
 mouse is one dot on a screen with 1920. A key hides the pointer, and moving brings it back, where it was, from one page and
 program to the next. Without a pointer the wheel and a click work as before. It comes through the games' own input layer: the
 kernel asks the mouse every millisecond (`usbhid.mousepoll=1`; again after a game with another rate), all that it did since the
