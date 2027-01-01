@@ -1,6 +1,7 @@
+diff --git a/stats.c b/stats.c
 --- a/stats.c
 +++ b/stats.c
-@@ -22,112 +22,15 @@
+@@ -24,112 +24,15 @@
  
  /* ------------------------------------------------------------------ font */
  
@@ -69,12 +70,9 @@
 -    0x88, 0x50, 0x20, 0x20, 0x20,  /* 'Y' */
 -    0xF8, 0x10, 0x20, 0x40, 0xF8,  /* 'Z' */
 -};
-+/* "Bespoke 5x5" by the project's author: here the game hub's, all of ASCII (pi-5-pc) */
-+#include "hub_font.h"
- 
+-
 -/* the degree sign, in the same style (a small ring, left-aligned) */
-+/* the degree sign */
- #define DEG '\x01'
+-#define DEG '\x01'
 -static const uint8_t DEGREE[5] = { 0x40, 0xA0, 0x40, 0x00, 0x00 };
 -
 -static const uint8_t *glyph(char c)
@@ -86,7 +84,9 @@
 -        c = ' ';
 -    return FONT + (c - 32) * 5;
 -}
--
++/* "Bespoke 5x5" by the project's author: here the game hub's, all of ASCII (pi-5-pc) */
++#include "hub_font.h"
+ 
 -/* Advance-free width: narrow marks use their real width, space 3. */
 -static int glyph_w(char c)
 -{
@@ -106,6 +106,8 @@
 -    }
 -    return 5;
 -}
++/* the degree sign */
++#define DEG '\x01'
  
  int rst_text_width(const char *s)
  {
@@ -117,7 +119,7 @@
  }
  
  /* ----------------------------------------------------------------- panel */
-@@ -143,17 +46,17 @@
+@@ -145,17 +48,17 @@ static void put_text(uint32_t *buf, int bw, int bh, int sx, int sy, int sc, cons
                       uint32_t colour)
  {
      for (; *s; s++) {

@@ -1,6 +1,7 @@
+diff --git a/WinQuake/cd_rquake.c b/WinQuake/cd_rquake.c
 --- a/WinQuake/cd_rquake.c
 +++ b/WinQuake/cd_rquake.c
-@@ -209,6 +209,12 @@
+@@ -209,6 +209,12 @@ void CDAudio_Stop (void)
  		CD_Ask (0, 0, 0);
  }
  
@@ -13,17 +14,18 @@
  void CDAudio_Pause (void)
  {
  	pthread_mutex_lock (&CD.lock);
+diff --git a/WinQuake/vid_rquake.c b/WinQuake/vid_rquake.c
 --- a/WinQuake/vid_rquake.c
 +++ b/WinQuake/vid_rquake.c
-@@ -35,6 +35,7 @@
- #include "platform/input.h"
+@@ -36,6 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "slow_rquake.h"
  #include "stats.h"
  #include "video.h"
 +#include "hub_status.h"		// the game hub's (pi-5-pc)
  
  unsigned short	d_8to16table[256];
  unsigned	d_8to24table[256];
-@@ -310,6 +311,28 @@
+@@ -419,6 +420,28 @@ static void VID_DrawSimpleStats (void)
  	}
  }
  
@@ -52,9 +54,9 @@
  void VID_Update (vrect_t *rects)
  {
  	static int	frames, mouse_hz;	// as the stats panel says
-@@ -326,6 +349,7 @@
- 	}
+@@ -437,6 +460,7 @@ void VID_Update (vrect_t *rects)
  	rv_present (vid.buffer);
+ 	Slow_Frame ();
  	rst_frame ();
 +	VID_TellHub ();
  

@@ -1,3 +1,4 @@
+diff --git a/DOOM/linuxdoom-1.10/i_video_rdoom.c b/DOOM/linuxdoom-1.10/i_video_rdoom.c
 --- a/DOOM/linuxdoom-1.10/i_video_rdoom.c
 +++ b/DOOM/linuxdoom-1.10/i_video_rdoom.c
 @@ -29,6 +29,7 @@
@@ -8,7 +9,7 @@
  
  static boolean	graphics_up;
  static int	mouse_buttons;		// DOOM bitmask: 1 left, 2 right, 4 middle
-@@ -409,6 +410,31 @@
+@@ -410,6 +411,31 @@ void I_UpdateNoBlit (void)
  {
  }
  
@@ -40,7 +41,7 @@
  void I_FinishUpdate (void)
  {
      static int	mouse_hz, frames;	// as the panel says
-@@ -434,6 +460,7 @@
+@@ -435,6 +461,7 @@ void I_FinishUpdate (void)
      }
      rv_present (screens[0]);
      rst_frame ();

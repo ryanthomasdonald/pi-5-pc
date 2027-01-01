@@ -11,7 +11,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch b/buildr
  # the user's folder: settings, saves, sight tables (RDOOMDATA's: made by
  # /usr/sbin/rdoom-data with its WADs/ folder)
  if [ -d "$DATA/WADs" ]; then
-@@ -112,7 +113,7 @@
+@@ -112,7 +113,7 @@ export RDOOM_SOUNDFONT_DIR=/run/rdoom/SoundFonts
  # with boot_rw. Only on the device (never remount a PC's folders while
  # testing on one).
  if [ -e /etc/rdoom-version ]; then
@@ -20,7 +20,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch b/buildr
  fi
  boot_rw() {	# boot_rw rw|ro
  	[ -n "${RDOOM_BOOT_MOUNT:-}" ] && mount -o "remount,$1" "$RDOOM_BOOT_MOUNT" 2>/dev/null
-@@ -218,17 +219,25 @@
+@@ -218,17 +219,25 @@ no_game() {
  	sleep 60
  }
  
@@ -49,7 +49,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rdoom-launch b/buildr
 diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
 --- a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
 +++ b/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data
-@@ -27,6 +27,8 @@
+@@ -27,6 +27,8 @@ DISK=${RDOOM_DATA_DISK:-/dev/mmcblk0}
  PART=${DISK}p3
  MNT=${RDOOM_DATA_MNT:-/data}
  LOG=${RDOOM_DATA_LOG:-/tmp/rdoom-data.log}
@@ -58,7 +58,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data b/buildro
  exec >>"$LOG" 2>&1
  PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
  
-@@ -70,7 +72,7 @@
+@@ -70,7 +72,7 @@ echo "filesystem: ${type:-none}"
  case "$r" in added*) added=1 ;; esac
  if { [ -n "$added" ] && [ "$type" != vfat ] && [ "$type" != exfat ]; } || [ -z "$type" ]; then
  	echo "formatting $PART"
@@ -67,7 +67,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-data b/buildro
  	NEW=1
  fi
  mkdir -p "$MNT" 2>/dev/null
-@@ -99,7 +101,7 @@
+@@ -99,7 +101,7 @@ fi
  mount -t vfat -o ro,noatime,flush,umask=022 "$PART" "$MNT" || { echo "mount failed"; exit 0; }
  
  # its folders (the first time, or if they were deleted)
@@ -94,7 +94,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net b/buildroo
  RUN=${RDOOM_NET_RUN:-/run/rdoom-net}
  
  # (one at a time: leaving Multiplayer and coming straight back)
-@@ -35,7 +43,7 @@
+@@ -35,7 +43,7 @@ up)
  		zcip -f "$IF" "$0" >/dev/null 2>&1 9>&- &
  		echo $! > "$RUN/zcip.pid"
  	fi
@@ -103,7 +103,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rdoom-net b/buildroo
  		udhcpc -f -t 5 -T 2 -A 10 -S -i "$IF" -s "$0" >/dev/null 2>&1 9>&- &
  		echo $! > "$RUN/udhcpc.pid"
  	fi
-@@ -45,7 +53,7 @@
+@@ -45,7 +53,7 @@ down)
  		[ -r "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
  		rm -f "$RUN/$p.pid"
  	done

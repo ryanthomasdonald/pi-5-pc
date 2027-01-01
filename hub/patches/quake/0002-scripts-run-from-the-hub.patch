@@ -1,8 +1,8 @@
 diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch b/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch
 --- a/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch
 +++ b/buildroot/board/common/rootfs-overlay/usr/bin/rquake-launch
-@@ -32,8 +32,8 @@
- 	RQUAKE_AUDIO_DEVICE
+@@ -32,8 +32,8 @@ export RQUAKE_ROTATE RQUAKE_FIT RQUAKE_MODE RQUAKE_VSYNC RQUAKE_DRM_DEVICE \
+ 	RQUAKE_AUDIO_DEVICE RQUAKE_HW_SCALE RQUAKE_SLOW_LOG
  
  CD_DIR=/boot/CD
 -GAME_DIR=/boot/Quake
@@ -30,7 +30,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rquake-net b/buildro
  RUN=${RQUAKE_NET_RUN:-/run/rquake-net}
  
  # (one at a time: leaving Multiplayer and coming straight back)
-@@ -37,7 +45,7 @@
+@@ -37,7 +45,7 @@ up)
  		zcip -f "$IF" "$0" >/dev/null 2>&1 9>&- &
  		echo $! > "$RUN/zcip.pid"
  	fi
@@ -39,7 +39,7 @@ diff --git a/buildroot/board/common/rootfs-overlay/usr/sbin/rquake-net b/buildro
  		udhcpc -f -t 5 -T 2 -A 10 -S -i "$IF" -s "$0" >/dev/null 2>&1 9>&- &
  		echo $! > "$RUN/udhcpc.pid"
  	fi
-@@ -47,7 +55,7 @@
+@@ -47,7 +55,7 @@ down)
  		[ -r "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
  		rm -f "$RUN/$p.pid"
  	done

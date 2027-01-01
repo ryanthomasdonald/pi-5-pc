@@ -100,7 +100,7 @@ hub/menu/                          the menu on the TV
 hub/setup/                         the pages about drives, and what does the work; the settings
 hub/panel/                         the front of the case: screen, lights, fans, power button
 hub/common/                        what several of them need: the font, settings, sensors
-hub/patches/                       the hub's changes to the games, and one to the kernel
+hub/patches/                       the few changes of the games that only the hub needs, and one to the kernel
 hub/test/                          boots the image in an emulator
 games/doom, quake, half-life       the games' repositories, as submodules
 ```
@@ -116,25 +116,27 @@ keep working as images of their own.
   only while they save.
 * **`post-build.sh` adds what each game's image adds** around its packages: launchers, versions,
   DOOM's shareware episode and soundfont.
-* **`hub/patches` has the little that is changed in them**, all of it harmless on their own cards
-  and better off in their own repositories: DOOM's menu gets a "Quit", as it had no way out; all
-  three tell the panel how the game goes; and the HD sizes and the display chip ("The picture", below). (Half-Life's health and ammo are its game code's business:
-  the engine reads them from the messages to the HUD.)
+* **`hub/patches` has the little that is changed in them for the hub alone**: DOOM's menu gets a "Quit", as it had no way
+  out; all three tell the panel how the game goes; their launchers know the data drive and leave the network to the hub; and
+  Half-Life's statistics get the hub's font. (Half-Life's health and ammo are its game code's business: the engine reads them
+  from the messages to the HUD.)
+* **All that the hub improved in the games is in their own repositories now** (1 January 2027): the HD sizes, drawing on all cores,
+  32-bit colour, saving in the background, the display chip, the HUD, scenes and saves of Half-Life, and what "The picture" below
+  says. The patches for them are gone from here; the history has them. Until then they were `hub/patches/quake/0003` to `0007`,
+  `half-life/0003` to `0008`, `doom/0004` and `0005` and `rhl-gamecode`.
 * **For all three**: Half-Life's setting for the mouse (`usbhid.mousepoll=1`), and its safer loading
-  of drivers at start-up. (Half-Life's own image doesn't have the second: its
-  `etc/init.d/S10mdev` never got into the repository, because `*.d` in `.gitignore` matches the
-  folder `init.d`.)
+  of drivers at start-up.
 * **When a game ends, nothing of it stays**: `hub-launch` ends what it left running and frees the
   sounds Half-Life keeps in memory.
 * **DOOM and Quake switch the network on for multiplayer, and off after it** (`rdoom-net`, `rquake-net`), as
   their own release images have none. Here it is the hub's and stays: they only add an address, for
   two Pis with nothing but a cable.
-* **DOOM's multiplayer plays with the standalone Raspberry DOOM from v2.0.1 on** (`0005-play-with-the-standalone-image.patch`, from its
-  v2.0.2). The lobby lets only the same version join, and the hub's image gave DOOM's commit as its version, which no other image has.
-  Both now compare the version of the game itself. On a PC, the hub's DOOM and v2.0.2 host each other, two and four players, and every
-  tic of the game is the same on all of them. The patch goes when the hub moves to v2.0.2.
-* Each game is pinned to its `main`, since 29 December 2026 with the mouse fix in all three and Quake's
-  multiplayer. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,
+* **DOOM's multiplayer plays with the standalone Raspberry DOOM from v2.0.1 on**: the lobby compares the version of the game
+  itself (`LAN_GAME_VERSION`), not of the image.
+* **Each game is pinned to a commit**, since 1 January 2027 to the newest of each one's branch, which are not in their `main` yet: DOOM
+  470d199 (`v2.0.2-display`), Quake 41636fd (`claude/pi-5-pc-improvements`), Half-Life 3c464b6
+  (`claude/beautiful-dirac-sk4hvj`). Keep those branches until they are merged and the hub has moved to `main`: a commit that no branch has
+  can't be fetched any more. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,
   build, commit. If a patch in `hub/patches` doesn't fit any more, the build stops there.
 
 `src/platform` has drifted into three copies. DOOM's and Quake's are nearly the same;
@@ -243,7 +245,7 @@ PCIe 2.0 x1 is about 500 MB/s, whatever the SSD could do.
 
 **The TV or monitor runs at its own resolution, but a 4K one at 1080p.** The games are drawn by the Pi's CPU, in
 1920x1200 at most, so 4K would only be more to send. A small kernel patch does it
-(`hub/patches/linux`): of a 4K screen it calls 1080p the preferred mode (1920x1200 for 3840x2400), and the text console, the menu
+(DOOM's, `buildroot/board/common/patches/linux`; the others have the same): of a 4K screen it calls 1080p the preferred mode (1920x1200 for 3840x2400), and the text console, the menu
 and the games all pick that one. So the screen never changes modes on the way.
 
 **The sizes a game can have:**
@@ -260,8 +262,8 @@ the screen each way (960x540, 960x600), which is an exact 2x. In Quake's wide si
 sides; "fov" still means what it does in 4:3.
 
 **Who enlarges it.** The Pi's display chip can, while it sends the picture to the screen: then only the
-game's own pixels are written, and no core works on it. Half-Life came with that; `hub/common/hub_chip.h`
-brings it to Quake and DOOM. By whole numbers its picture is the same, bit for bit, as the one the CPU
+game's own pixels are written, and no core works on it. Half-Life came with that; `video_chip.h` and `drm_chip.h`
+bring it to Quake and DOOM. By whole numbers its picture is the same, bit for bit, as the one the CPU
 makes (320x200 on 1920x1200: 5 times across, 6 times down). In between it smooths, which suits Quake and Half-Life but not
 DOOM's large pixels: there the CPU still does it. In a game's own size on the screen (1920x1200 on
 1920x1200) there is nothing to enlarge, and drawing is all that counts.
@@ -269,13 +271,13 @@ DOOM's large pixels: there the CPU still does it. In a game's own size on the sc
 The statistics say which it was: PRESENT is "HARDWARE" with the chip. If it isn't wanted: `RQUAKE_HW_SCALE=0` in
 `Quake/rquake.env`, `RDOOM_HW_SCALE=0` in `DOOM/rdoom.env`, `RHL_HW_SCALE=0` in `Half-Life/rhl.env`.
 
-**Quake is drawn on all four cores** (`hub/patches/quake/r_jobs.c`). What is in view and in front is still worked
+**Quake is drawn on all four cores** (`WinQuake/r_jobs.c`). What is in view and in front is still worked
 out by one, which takes a few percent of the time. What it finds is queued, and all of them light the textures and
 draw the screen in strips of 16 lines, whoever is free the next one. The picture is the same as from one core, pixel
 for pixel. On a PC with four cores, in 1920x1200, a whole frame takes less than half the time. `r_threads 1` in
 Quake's console draws on one core, to compare.
 
-**Quake has 32-bit colour** (`hub/patches/quake/0006-colors.patch`). It had 256 colours and 64 steps of brightness: for
+**Quake has 32-bit colour**. It had 256 colours and 64 steps of brightness: for
 each texel and brightness id's table has the nearest of the 256, and in dark places those are far apart, so walls had bands
 in other tints. Now a pixel keeps the texture's colour and, separately, its brightness in 256 steps. Only when the frame
 goes to the screen do the two become one of 16 million colours, by the same rule id's table was made with (twice as bright
@@ -288,11 +290,14 @@ at one end, black at the other). Textures, water, sky, fire and what glows are i
   the start of a level and two while saving from the menu, which waited for the card (no longer: below).
 * Screenshots (F12) have all the colours too.
 
-**Blood, sparks and smoke in Quake have their right size** (`0005-particles.patch`). id's code doubled them with every
+**Quake's sky moves in every frame** (from its own repository, 41636fd). Its front clouds went on by a whole dot of the texture, 8 times a
+second. The speed is id's. "Smooth Sky" in the Options turns it off.
+
+**Blood, sparks and smoke in Quake have their right size**. id's code doubled them with every
 320 pixels of width. That is right for 320 and 640, the sizes it was made for, but at 1920 they were 32 times as large
 instead of 5 (a limit of 24 pixels hid the worst of it). In id's own sizes nothing changes. Half-Life never had this.
 
-**Quake saves in the background** (`0007-save-in-the-background.patch`). The game stood still until a savegame was on the card, for about
+**Quake saves in the background**. The game stood still until a savegame was on the card, for about
 an eighth of a second. Now it writes the save to memory, and a thread takes it to the card in the same careful way (another name first, then in its place).
 Loading waits until it is there, and so does quitting. Only pulling the power in that eighth of a second loses the new save; the
 old one is still there then. The files are the same, byte for byte. Half-Life does this already.
@@ -309,7 +314,7 @@ each map and size. Quake writes it when a level is loaded and on quitting. `RQUA
 | "Questionable Ethics" | 1920x1200 | 9.1 ms | 6 of 14,304 |
 | Menus | both | 12 to 17 ms | many |
 
-What those logs led to (`hub/patches/half-life/0004-marks-and-menus.patch`), and with it, in 1920x1200: "Questionable
+What those logs led to, and with it, in 1920x1200: "Questionable
 Ethics" 8.7 ms, no stop left in the fight in the computer room, and menus 4.8 ms, not 15.3. **Quake** in 1920x1200, in 256
 colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames over 16.7 ms.
 
@@ -323,7 +328,7 @@ colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames ov
   drawing a menu takes 0.6 ms instead of 0.9 to 1.5. The pictures are the same.
 * **The yellow menu entries had steps.** They are pictures of 156x26 pixels, 389 wide on a screen of 1920x1200, and were made
   larger with hard edges. Pictures that get larger are smooth now, once: the result is kept.
-* **Lightning, smoke and fades** (`0005-strips.patch`) read what is there already, and add to it. The world went to the memory
+* **Lightning, smoke and fades** read what is there already, and add to it. The world went to the memory
   first, everything over it read it back, and so did a fade. In the cascade that was 9 MB a frame, and a fade over all of
   the screen took 7 ms on a Pi 5. Now a strip of 16 lines that has much over it waits a moment, and is then drawn completely in
   one core's own cache: walls, monsters, lightning, the HUD, the fade. Then it is written out, once. Strips with
@@ -334,7 +339,7 @@ colours: 5.7 to 6.0 ms on average, 9.0 at most in E1M1, none of 24,700 frames ov
 * `slow-frames.txt` has a line at the top: how long it takes to read a megabyte of the picture, and of other memory. On
   a Pi 5 that is 0.08 and 0.10 ms, for one core. "drawing" has the HUD in it when it is drawn together with the view.
 
-**Shorter level changes in Half-Life** (`0008-shorter-level-changes.patch`, and the kernel's `0002-fat-remember-folders.patch`).
+**Shorter level changes in Half-Life** (and the kernel's `hub/patches/linux`).
 On a Pi 5 the picture stood still for 122 to 146 ms. Three things in it were for nothing:
 
 * Each time HUBDATA was made read-only again after saving, the kernel threw away what it knew of the drive's folders, and the next
@@ -346,25 +351,28 @@ On a Pi 5 the picture stood still for 122 to 146 ms. Three things in it were for
 
 On a PC, which has no card to wait for, that leaves 30 ms of 41. *The Pi's own numbers are still to come.*
 
-**The HUD's digits in HD** (`0006-sharp-hud.patch`). On large screens the engine draws the 25th anniversary's pictures, which
+**The HUD's digits in HD**. On large screens the engine draws the 25th anniversary's pictures, which
 are twice the size, instead of the ones the game asks for. It remembered where each was loaded, but after a level change
 they were gone, and something else could be there: with the first new weapon, or the first damage, the health had a 9
 for its cross, or the pain's red triangle for a 1, and the sight was missing. Now they stay, they are all loaded with
 the level, and none is drawn without a look at its name.
 
-**The HUD's digits in line, and the menu's cursor** (`0007-digits-and-cursor.patch`). In Half-Life's own pictures the 3 and the 7 are a
+**The HUD's digits in line, and the menu's cursor**. In Half-Life's own pictures the 3 and the 7 are a
 row lower than the other digits, in all sizes but the smallest, and few stand in the middle of their boxes: "70" had 6 pixels between its
 digits, "07" had 14. They are put in line and in the middle when they are loaded; the files stay as they are. All boxes keep one
 width, or a number would jump sideways as it changes. The cursor was a picture of 12x19 pixels, and enlarging it left black dots
 around the edge: now it is made in the size it has on the screen.
 
-**Saves from Steam** (`hub/patches/rhl-gamecode`). The original game saves crates, barrels, rocks and the chargers on the walls
+**Glass doors in Half-Life** (from its own repository, 3c464b6). From farther away the bars of a door had grey bands: the glass runs
+through them 2 units behind their front, and the depth buffer was too coarse there to tell. Now it is as fine at any distance.
+
+**Saves from Steam** (the patches of its `rhl-gamecode`). The original game saves crates, barrels, rocks and the chargers on the walls
 with a part less than the free game code expects, which then read nothing at all of them: everything broke like glass, had
 nothing in it, and the chargers were empty. Now a missing part is no reason to stop. A save that went through
 here before has lost what things are made of, so for glass the game asks the map. All 72 saves at hand, 1,086 things
 that can be broken, are as the maps have them.
 
-**Scenes** (`hub/patches/rhl-gamecode`, `0002`). A scientist hangs at a vent (c1a1b) and is pulled in when the player comes. If
+**Scenes** (there too). A scientist hangs at a vent (c1a1b) and is pulled in when the player comes. If
 the houndeye below attacked first, its blast hit him too, his scene was over, and he hung there motionless while the rest went on
 without him. That is so in the original game: such a monster may be marked "not to be interrupted", and of nine who hang
 in the air for a scene, he is the only one without the mark. Now nobody who waits for a scene feels a blow that a monster meant for
@@ -424,7 +432,7 @@ be changed in any editor. Then `hub/common/font.py` makes `font.h` out of it
   rows on the line, two below it for `g j p q y`, the tails and `|`.
 * Each character is as wide as its drawing, with one pixel between. The games gave five columns to all but six
   marks: that made the gap after "(".
-* The games' `stats.c` gets the font by a patch, one for all three (`hub/patches/all`).
+* DOOM and Quake have it too. Half-Life's `stats.c` gets it by a patch (`hub/patches/half-life`).
 
 ### When the parts are here
 

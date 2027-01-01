@@ -1,5 +1,4 @@
 diff --git a/src/loader/loader.c b/src/loader/loader.c
-index 222d9b3..f8f6e61 100644
 --- a/src/loader/loader.c
 +++ b/src/loader/loader.c
 @@ -26,8 +26,10 @@

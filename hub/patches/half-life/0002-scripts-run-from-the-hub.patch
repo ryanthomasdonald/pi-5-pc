@@ -1,7 +1,7 @@
 diff --git a/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch b/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch
 --- a/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch
 +++ b/buildroot/board/common/rootfs-overlay/usr/bin/rhl-launch
-@@ -32,7 +32,7 @@
+@@ -32,7 +32,7 @@ export RHL_ROTATE RHL_FIT RHL_MODE RHL_VSYNC RHL_DRM_DEVICE RHL_BUFFERED \
  	RHL_AUDIO RHL_AUDIO_CARD RHL_AUDIO_HW_DB RHL_AUDIO_LATENCY_MS \
  	RHL_AUDIO_DEVICE
  
