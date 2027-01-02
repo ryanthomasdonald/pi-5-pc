@@ -1,7 +1,7 @@
 Build natively (TARGET_N64=0), with src/pi in the console's place.
 
 diff --git a/Makefile b/Makefile
-index b267233..abd9214 100644
+index b267233..8081026 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -5,6 +5,9 @@ include util.mk
@@ -66,7 +66,7 @@ index b267233..abd9214 100644
  # File dependencies and variables for specific files
  include Makefile.split
  
-@@ -288,6 +307,24 @@ GODDARD_O_FILES := $(foreach file,$(GODDARD_C_FILES),$(BUILD_DIR)/$(file:.c=.o))
+@@ -288,6 +307,26 @@ GODDARD_O_FILES := $(foreach file,$(GODDARD_C_FILES),$(BUILD_DIR)/$(file:.c=.o))
  
  LIBGCC_O_FILES := $(foreach file,$(LIBGCC_C_FILES),$(BUILD_DIR)/$(file:.c=.o))
  
@@ -79,6 +79,8 @@ index b267233..abd9214 100644
 +  ifeq ($(PI_BACKEND),drm)
 +    PI_LEFT_OUT += $(addprefix src/pi/platform/,video_ppm audio_wav input_script)
 +    PI_LDFLAGS += -ldrm -lasound
++    # (= is the toolchain's own root)
++    PI_INCLUDES := -I$(if $(CROSS_COMPILE),=)/usr/include/libdrm
 +  else
 +    PI_LEFT_OUT += $(addprefix src/pi/platform/,video_drm audio_alsa input_evdev)
 +  endif
@@ -91,7 +93,7 @@ index b267233..abd9214 100644
  # Automatic dependency files
  DEP_FILES := $(O_FILES:.o=.d) $(ULTRA_O_FILES:.o=.d) $(GODDARD_O_FILES:.o=.d) $(LIBGCC_O_FILES:.o=.d) $(BUILD_DIR)/$(LD_SCRIPT).d
  
-@@ -313,9 +350,12 @@ else ifneq ($(call find-command,mips64-linux-gnu-ld),)
+@@ -313,9 +352,12 @@ else ifneq ($(call find-command,mips64-linux-gnu-ld),)
    CROSS := mips64-linux-gnu-
  else ifneq ($(call find-command,mips64-elf-ld),)
    CROSS := mips64-elf-
@@ -105,7 +107,7 @@ index b267233..abd9214 100644
  
  AS            := $(CROSS)as
  ifeq ($(COMPILER),gcc)
-@@ -348,6 +388,9 @@ ifeq ($(TARGET_N64),1)
+@@ -348,6 +390,9 @@ ifeq ($(TARGET_N64),1)
  endif
  
  INCLUDE_DIRS := include $(BUILD_DIR) $(BUILD_DIR)/include src .
@@ -115,7 +117,7 @@ index b267233..abd9214 100644
  ifeq ($(TARGET_N64),1)
    INCLUDE_DIRS += include/libc
  endif
-@@ -415,6 +458,19 @@ else
+@@ -415,6 +460,19 @@ else
    CC_CHECK_CFLAGS += -m32
  endif
  
@@ -123,7 +125,7 @@ index b267233..abd9214 100644
 +  # The game's code leans on -fwrapv and on reading things as other types than they were written.
 +  CC      := $(CROSS)gcc
 +  CFLAGS   = $(OPT_FLAGS) $(DEF_INC_CFLAGS) -D_LANGUAGE_C -DPI=1 -std=gnu11 -fsigned-char -fwrapv \
-+             -fno-strict-aliasing -fno-common -ffp-contract=off -g -MMD -MP $(PI_WARN) $(PI_CFLAGS)
++             -fno-strict-aliasing -fno-common -ffp-contract=off -g -MMD -MP $(PI_WARN) $(PI_INCLUDES) $(PI_CFLAGS)
 +  PI_WARN := -Wall -Wno-unused -Wno-missing-braces -Wno-format-security -Wno-unknown-pragmas
 +  ASFLAGS := $(foreach i,$(INCLUDE_DIRS),-I$(i)) $(foreach d,$(DEFINES),--defsym $(d))
 +  CC_CHECK := true
@@ -135,7 +137,7 @@ index b267233..abd9214 100644
  # Prevent a crash with -sopt
  export LANG := C
  
-@@ -472,7 +528,17 @@ endef
+@@ -472,7 +530,17 @@ endef
  # Main Targets                                                                 #
  #==============================================================================#
  
@@ -153,7 +155,7 @@ index b267233..abd9214 100644
  ifeq ($(COMPARE),1)
  	@$(PRINT) "$(GREEN)Checking if ROM matches.. $(NO_COL)\n"
  	@$(SHA1SUM) --quiet -c $(TARGET).sha1 && $(PRINT) "$(TARGET): $(GREEN)OK$(NO_COL)\n" || ($(PRINT) "$(YELLOW)Building the ROM file has succeeded, but does not match the original ROM.\nThis is expected, and not an error, if you are making modifications.\nTo silence this message, use 'make COMPARE=0.' $(NO_COL)\n" && false)
-@@ -535,7 +601,7 @@ else
+@@ -535,7 +603,7 @@ else
  endif
  $(BUILD_DIR)/bin/segment2.o: $(BUILD_DIR)/text/debug_text.raw.inc.c
  
@@ -162,7 +164,7 @@ index b267233..abd9214 100644
  
  # Make sure build directory exists before compiling anything
  DUMMY != mkdir -p $(ALL_DIRS)
-@@ -660,8 +726,7 @@ $(SOUND_BIN_DIR)/%.m64: $(SOUND_BIN_DIR)/%.o
+@@ -660,8 +728,7 @@ $(SOUND_BIN_DIR)/%.m64: $(SOUND_BIN_DIR)/%.o
  # Convert binary file to a comma-separated list of byte values for inclusion in C code
  $(BUILD_DIR)/%.inc.c: $(BUILD_DIR)/%
  	$(call print,Converting to C:,$<,$@)
@@ -172,7 +174,7 @@ index b267233..abd9214 100644
  
  # Generate animation data
  $(BUILD_DIR)/assets/mario_anim_data.c: $(wildcard assets/anims/*.inc.c)
-@@ -713,6 +778,13 @@ $(GLOBAL_ASM_DEP).$(NON_MATCHING):
+@@ -713,6 +780,13 @@ $(GLOBAL_ASM_DEP).$(NON_MATCHING):
  	$(V)touch $@
  
  
