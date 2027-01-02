@@ -12,8 +12,6 @@
 HERE     := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 B        ?= $(HERE)/build
 ROM      ?= $(HERE)/baserom.us.z64
-PLATFORM ?= $(HERE)/../half-life/src/platform
-COMMON   ?= $(HERE)/../../hub/common
 BACKEND  ?= drm
 CROSS_COMPILE ?=
 CPU      ?= $(if $(CROSS_COMPILE),,-mssse3)
@@ -26,9 +24,7 @@ TREE    := $(B)/sm64
 PATCHES := $(sort $(wildcard $(HERE)/patches/*.patch))
 
 all: $(B)/assets
-	rsync -a --checksum --exclude=/platform $(HERE)/src/ $(TREE)/src/pi/
-	rsync -a --checksum --delete $(PLATFORM)/ $(TREE)/src/pi/platform/
-	rsync -a --checksum $(COMMON)/hub_status.h $(TREE)/src/pi/
+	rsync -a --checksum --delete $(HERE)/src/ $(TREE)/src/pi/
 	+env -u CC -u CXX -u CFLAGS -u CPPFLAGS -u LDFLAGS $(MAKE) -C $(TREE) TARGET_N64=0 COMPILER=gcc VERSION=us \
 		GRUCODE=f3dex2 NOEXTRACT=1 PI_BACKEND=$(BACKEND) CROSS_COMPILE=$(CROSS_COMPILE) \
 		HOST_CC="$(HOST_CC)" HOST_CXX="$(HOST_CXX)" PI_CFLAGS="$(CPU) $(MORE)"
@@ -36,7 +32,7 @@ all: $(B)/assets
 
 # (again when a patch changed: then only what it touches is compiled again)
 $(B)/source: $(PATCHES) $(HERE)/Makefile
-	@[ -e $(HERE)/decomp/Makefile ] || { echo "The source isn't here: git submodule update --init --depth 1 games/mario-64/decomp" >&2; exit 1; }
+	@[ -e $(HERE)/decomp/Makefile ] || { echo "The source isn't here: git submodule update --init --depth 1" >&2; exit 1; }
 	mkdir -p $(TREE)
 	rsync -a --exclude=.git $(HERE)/decomp/ $(TREE)/
 	set -e; for p in $(PATCHES); do patch -d $(TREE) -p1 -s -N --no-backup-if-mismatch -i $$p; done

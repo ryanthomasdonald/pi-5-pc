@@ -35,7 +35,7 @@ typedef struct {
 void pi_pads_start(void);
 void pi_pads_stop(void);
 void pi_pads_read(pi_pad *p);   /* all controllers and the keyboard as one */
-int pi_pads_quit(void);         /* Esc, or L+R+Z+Start held: back to the hub */
+int pi_pads_quit(void);         /* Esc, or L+R+Z+Start held: the end */
 int pi_pads_stats(void);        /* F3 was pressed: the statistics on or off */
 
 /* save.c */

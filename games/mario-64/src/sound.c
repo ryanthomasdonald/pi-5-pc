@@ -84,7 +84,7 @@ void pi_sound_rate(int hz)
 void pi_sound_start(void)
 {
     make_kernel();
-    running = pi_setting("RHL_AUDIO", 1) && ra_init() == 0;
+    running = pi_setting("RM64_AUDIO", 1) && ra_init() == 0;
     if (running)
         ra_set_source(fill);
 }

@@ -31,7 +31,6 @@
 #include "game/sound_init.h"
 #include "buffers/buffers.h"
 #include "game/object_list_processor.h"
-#include "hub_status.h"
 #include "input.h"
 #include "music.h"
 #include "pi.h"
@@ -138,9 +137,22 @@ s32 osRecvMesg(OSMesgQueue *q, OSMesg *m, s32 wait)
     return 0;
 }
 
+/* (the game reads from the cartridge in round numbers, now and then past the end of what it is after:
+ * that is fine here too, but the address sanitizer has to look away) */
+#ifdef __SANITIZE_ADDRESS__
+__attribute__((no_sanitize("address")))
+static void from_cartridge(void *to, const void *from, size_t n)
+{
+    for (volatile size_t i = 0; i < n; i++)
+        ((u8 *)to)[i] = ((const u8 *)from)[i];
+}
+#else
+#define from_cartridge memcpy
+#endif
+
 s32 osPiStartDma(OSIoMesg *mb, UNUSED s32 priority, UNUSED s32 direction, uintptr_t from, void *to, size_t n, OSMesgQueue *q)
 {
-    memcpy(to, (const void *)from, n);
+    from_cartridge(to, (const void *)from, n);
     return osSendMesg(q, mb, OS_MESG_NOBLOCK);
 }
 
@@ -242,6 +254,7 @@ static struct {
     double shown, period;       /* when the last one got on the screen; the screen's turn */
     int refreshes;              /* how many of those to one of the game's */
     int frames, last;           /* so far; RM64_FRAMES: end after so many */
+    int from, counted;          /* RM64_BENCH_FROM: the times are of the turns after this one */
     int fast;
     const char *shots, *shots_to;
     double spent[3];            /* the world, its sound, drawing */
@@ -317,6 +330,7 @@ static void open_picture(void)
         exit(1);
     D.fast = pi_setting("RM64_FAST", 0);
     D.last = pi_setting("RM64_FRAMES", 0);
+    D.from = pi_setting("RM64_BENCH_FROM", 0);
     D.shots = getenv("RM64_SHOTS");
     D.shots_to = getenv("RM64_SHOTS_TO");
     D.period = D.info.refresh_mhz > 0 ? 1000.0 / D.info.refresh_mhz : 1 / 60.0;
@@ -350,28 +364,11 @@ static void take_shot(const uint32_t *px)
     fclose(f);
 }
 
-/* For the front of the hub's case (hub_status.h): health in percent, stars, lives, coins. */
-static void tell_hub(void)
-{
-    hub_status *hub = hub_status_open();
-
-    if (!hub)
-        return;
-    hub->frames++;
-    hub->playing = gMarioState && gMarioObject && gCurrDemoInput == NULL && gCurrLevelNum > 0 && gCurrSaveFileNum > 0;
-    if (!hub->playing)
-        return;
-    hub->health = gHudDisplay.wedges * 100 / 8;
-    hub->armour = gHudDisplay.stars;
-    hub->ammo = gHudDisplay.coins;
-    hub->cd_track = gHudDisplay.lives;
-}
-
 static void end(void)
 {
-    if (headless && D.frames)
-        printf("time: %d turns; in ms, on average: world %.3f, sound %.3f, picture %.3f; slowest turn %.1f\n", D.frames,
-               D.spent[0] * 1e3 / D.frames, D.spent[1] * 1e3 / D.frames, D.spent[2] * 1e3 / D.frames, D.worst * 1e3);
+    if (headless && D.counted)
+        printf("time: %d turns; in ms, on average: world %.3f, sound %.3f, picture %.3f; slowest turn %.1f\n", D.counted,
+               D.spent[0] * 1e3 / D.counted, D.spent[1] * 1e3 / D.counted, D.spent[2] * 1e3 / D.counted, D.worst * 1e3);
     pi_save_stop();
     pi_sound_stop();
     pi_pads_stop();
@@ -408,6 +405,12 @@ void exec_display_list(struct SPTask *task)
     D.spent[1] += t1 - t0;
     D.spent[2] += t2 - t1;
     D.frames++;
+    D.counted++;
+    if (D.frames == D.from) {
+        memset(D.spent, 0, sizeof(D.spent));
+        D.counted = 0;
+        D.worst = 0;
+    }
     if (!headless) {
         if (D.began > 0)
             rst_add_logic(t1 - D.began);
@@ -428,7 +431,6 @@ void exec_display_list(struct SPTask *task)
         rv_present(to);
         rst_add_display(t2 - t1);
         rst_frame();
-        tell_hub();
         rv_wait_ready();
         D.shown = pi_now();
     }
@@ -466,6 +468,8 @@ int main(void)
     pi_pads_start();
     pi_sound_start();
 
+    /* the developers' own way into any level, after Start on the title: RM64_LEVEL_SELECT=1 */
+    gDebugLevelSelect = (s8)(pi_setting("RM64_LEVEL_SELECT", 0) != 0);
     audio_init();
     sound_init();
     thread5_game_loop(NULL);

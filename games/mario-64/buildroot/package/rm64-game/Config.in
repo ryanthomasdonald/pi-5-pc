@@ -1,0 +1,11 @@
+config BR2_PACKAGE_RM64_GAME
+	bool "rm64-game"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_ALSA_LIB
+	help
+	  Super Mario 64, from the decompiled source (decomp/) and your own
+	  cartridge's data (baserom.us.z64), on this repository's stand-in for
+	  the console (src/): DRM/KMS, evdev and ALSA. No X11, Wayland, SDL or
+	  OpenGL. The game's pictures and sounds become part of the program:
+	  it is for yourself alone.

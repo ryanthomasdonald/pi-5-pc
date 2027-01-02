@@ -314,7 +314,7 @@ void pi_pads_read(pi_pad *out)
         kx *= 0.7071f, ky *= 0.7071f;
     push(&x, &y, kx, ky);
 
-    /* back to the menu without a keyboard: four buttons nobody presses together, for a while */
+    /* the end without a keyboard: four buttons nobody presses together, for a while */
     const uint16_t all = L_TRIG | R_TRIG | Z_TRIG | START_BUTTON;
     if ((b & all) != all)
         P.held_since = 0;
