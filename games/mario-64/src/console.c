@@ -294,7 +294,11 @@ static void show_stats(void)
         for (char *c = l[n - 1].value; *c; c++)
             *c = *c == '_' ? ' ' : (char)toupper((unsigned char)*c);
         LINE("WORLD", "%.1f MS", D.sum.world * k);
-        LINE("SOUND", "%.1f MS, %d IN HAND", D.sum.sound * k, pi_sound_waiting() / 32);
+        LINE("SOUND", "%.1f MS, %d MS IN HAND", D.sum.sound * k, pi_sound_waiting() / 32);
+        int empty, over, lowest;
+        pi_sound_health(&empty, &over, &lowest);
+        if (empty)
+            l[n - 1].colour = 0xffd23c;
         LINE("LIST", "%.1f MS", D.sum.list * k);
         LINE("DRAWING", "%.1f MS", D.sum.drawing * k);
         LINE("TRIANGLES", "%d", D.sum.d.triangles / D.sum_of);

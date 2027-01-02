@@ -72,6 +72,8 @@ typedef struct {
     float v[PLANES], dx[PLANES], dy[PLANES];
     float c[4], cdx[4], cdy[4];
     float bias;
+    uint8_t flat;                       /* see flat_line */
+    uint8_t flat_factor[4];
 } prim;
 
 #define MAX_THREADS 8
@@ -100,6 +102,8 @@ static struct {
 } R = { .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER };
 
 /* ------------------------------------------------------------ the pixels */
+
+#define EDGE 80         /* cut out: what has less alpha than this isn't there */
 
 /* two registers: four pixels, B G R A each */
 typedef struct { v8s lo, hi; } quad;
@@ -277,8 +281,8 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
         if (shaded) {
             /* (a little may be left over at the edges) */
             v4f k0 = c * w[0], k1 = (c + cdx) * w[1], k2 = (c + cdx * 2) * w[2], k3 = (c + cdx * 3) * w[3];
-            in[IN_SHADE].lo = clamp255(halve(toint(k0), toint(k1)));
-            in[IN_SHADE].hi = clamp255(halve(toint(k2), toint(k3)));
+            in[IN_SHADE].lo = clamp255(halve(toint(k0 + 0.5f), toint(k1 + 0.5f)));
+            in[IN_SHADE].hi = clamp255(halve(toint(k2 + 0.5f), toint(k3 + 0.5f)));
         }
 
         if (simple) {
@@ -311,7 +315,7 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
         if (kill) {
             v4i a32 = { a.lo[0], a.lo[4], a.hi[0], a.hi[4] };
             if (p->edge)
-                mask &= a32 >= 80;
+                mask &= a32 >= EDGE;
             if (p->dither) {
                 v4u n = { (unsigned)x, (unsigned)x + 1, (unsigned)x + 2, (unsigned)x + 3 };
                 n = (n + (unsigned)y * 7919u + frame * 104729u) * 2654435761u;
@@ -381,6 +385,156 @@ static line_fn *choose(const rdp_paint *p)
     return p->textured && p->smooth_tex ? line_mixed_smooth : line_mixed;
 }
 
+/* ------------------------------------------------------------ flat ones */
+
+/* Smoke, sky, trees, coins, letters: a picture that faces the camera. All of it is equally far away, so nothing
+ * is in perspective; its lines are the screen's, so one line of the screen needs one line of the texture (smoothed
+ * from two, once, not for each pixel); and the color is one for the whole triangle. Twenty puffs of smoke before the camera,
+ * as when King Bob-omb ends, are 11 times the whole screen. */
+
+enum { FLAT_NO, FLAT_SOLID, FLAT_BLEND, FLAT_EDGE };
+
+/* a color equation that is the texture times something constant: what that is */
+static int times_constant(rdp_equation e, int alpha, const rdp_paint *p, const float shade[4], uint8_t to[4])
+{
+    const int texel = alpha ? IN_TEXEL_A : IN_TEXEL;
+    int from = alpha ? 3 : 0, end = alpha ? 4 : 3, by;
+
+    if (e.c == IN_ZERO && e.d == texel)
+        by = IN_ONE;
+    else if (e.a == texel && e.b == IN_ZERO && e.d == IN_ZERO)
+        by = e.c;
+    else
+        return 0;
+    for (int i = from; i < end; i++) {
+        if (by == IN_ONE)
+            to[i] = 255;
+        else if (by == (alpha ? IN_PRIM_A : IN_PRIM))
+            to[i] = p->prim[i];
+        else if (by == (alpha ? IN_ENV_A : IN_ENV))
+            to[i] = p->env[i];
+        else if (by == (alpha ? IN_SHADE_A : IN_SHADE) && shade)
+            to[i] = (uint8_t)(shade[i] + 0.5f);
+        else
+            return 0;
+    }
+    return 1;
+}
+
+#define ROW 512
+
+INLINE void flat_pixels(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb,
+                        const uint16_t (*row)[4], int base, v4f s, v4f step_s, int kind)
+{
+    const int z_test = p->z_test, z_write = p->z_write;
+    const float z0 = t->v[Z] + t->dx[Z] * ((float)x0 - t->ox) + t->dy[Z] * ((float)y - t->oy);
+    const v4f ramp = { 0, 1, 2, 3 }, step_z = all4f(t->dx[Z] * 4), bias = all4f(t->bias);
+    const v4i first = { base, base, base, base };
+    const quad f = constant(t->flat_factor);
+    const v8s by = factor(f.lo);
+    v4f z = z0 + ramp * t->dx[Z];
+
+    for (int x = x0; x < x1; x += 4, z += step_z, s += step_s) {
+        v4i mask = { -1, -1, -1, -1 };
+        v4f old = { 0 };
+        if (x + 4 > x1)
+            mask = (v4i){ 0, 1, 2, 3 } < (x1 - x);
+        if (z_test || z_write)
+            memcpy(&old, zb + x, 16);
+        if (z_test) {
+            mask &= (z - bias) <= old;
+            if (!any(mask))
+                continue;
+        }
+        v4i u = toint(s), at = (u >> 8) - first, fu = u & 255;
+        v8u pair[4];
+        /* (what is left out by the mask may be anywhere) */
+        at &= ~(at < 0);
+        at &= at < ROW;
+        for (int i = 0; i < 4; i++)
+            memcpy(&pair[i], row[at[i]], 16);
+        const v8u firsts = { 0, 1, 2, 3, 8, 9, 10, 11 }, seconds = { 4, 5, 6, 7, 12, 13, 14, 15 };
+        v8u f16 = (v8u)halve(fu, fu);
+        v8u flo = __builtin_shuffle(f16, (v8u){ 0, 0, 0, 0, 1, 1, 1, 1 });
+        v8u fhi = __builtin_shuffle(f16, (v8u){ 2, 2, 2, 2, 3, 3, 3, 3 });
+        quad out;
+        out.lo = (v8s)((__builtin_shuffle(pair[0], pair[1], firsts) * (256 - flo) + __builtin_shuffle(pair[0], pair[1], seconds) * flo) >> 8);
+        out.hi = (v8s)((__builtin_shuffle(pair[2], pair[3], firsts) * (256 - fhi) + __builtin_shuffle(pair[2], pair[3], seconds) * fhi) >> 8);
+        out.lo = mulr(out.lo, by);
+        out.hi = mulr(out.hi, by);
+
+        if (kind == FLAT_EDGE) {
+            v4i a = { out.lo[3], out.lo[7], out.hi[3], out.hi[7] };
+            mask &= a >= EDGE;
+            if (!any(mask))
+                continue;
+        }
+        v4u there;
+        memcpy(&there, cb + x, 16);
+        if (kind == FLAT_BLEND) {
+            quad a = alphas(out);
+            v8s dlo = low((v16b)there), dhi = high((v16b)there);
+            out.lo = dlo + mulr(out.lo - dlo, factor(a.lo));
+            out.hi = dhi + mulr(out.hi - dhi, factor(a.hi));
+        }
+        v4u px = (v4u)narrow(out.lo, out.hi);
+        px = (px & (v4u)mask) | (there & ~(v4u)mask);
+        memcpy(cb + x, &px, 16);
+        if (z_write) {
+            v4f nz = (v4f)(((v4i)z & mask) | ((v4i)old & ~mask));
+            memcpy(zb + x, &nz, 16);
+        }
+    }
+}
+
+/* 0: not worth it, or not possible: the usual way then */
+static int flat_line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb)
+{
+    const float w = 1 / t->v[Q], fx = (float)x0 - t->ox, fy = (float)y - t->oy;
+    const float ds = t->dx[S] * w, s0 = (t->v[S] + t->dx[S] * fx + t->dy[S] * fy) * w, s1 = s0 + ds * (float)(x1 - 1 - x0);
+    const float least_s = s0 < s1 ? s0 : s1, most_s = s0 < s1 ? s1 : s0;
+    uint16_t row[ROW + 2][4];
+
+    if (!(least_s > -1e6f && most_s < 1e6f))
+        return 0;
+    const int base = ((int)least_s >> 8) - 1, n = ((int)most_s >> 8) - base + 3;
+    if (n > ROW || n * 2 > x1 - x0)
+        return 0;
+
+    /* this line of the texture */
+    int v = (int)((t->v[T] + t->dx[T] * (fx + (float)(x1 - x0) / 2) + t->dy[T] * fy) * w);
+    if (p->clamp_t >= 0) {
+        int last = (int)(p->clamp_t * 256);
+        v = v > last ? last : v < 0 ? 0 : v;
+    }
+    const int line = p->tex.repeat_t ? (v >> 8) & (p->tex.h - 1) : v >> 8, last_s = p->clamp_s >= 0 ? (int)p->clamp_s : -1;
+    const uint32_t *a = p->tex.texels + line * p->tex.pitch, *b = a + p->tex.pitch;
+    const uint16_t fv = (uint16_t)(v & 255);
+    for (int k = 0; k < n; k++) {
+        int c = base + k;
+        if (last_s >= 0)
+            c = c > last_s ? last_s : c < 0 ? 0 : c;
+        if (p->tex.repeat_s)
+            c &= p->tex.w - 1;
+        for (int i = 0; i < 4; i++) {
+            uint16_t up = (uint16_t)(a[c] >> 8 * i & 255), down = (uint16_t)(b[c] >> 8 * i & 255);
+            row[k][i] = (uint16_t)((up * (256 - fv) + down * fv) >> 8);
+        }
+    }
+    for (int i = 0; i < 4; i++)         /* (read, but not used, past the end) */
+        row[n][i] = row[n + 1][i] = 0;
+
+    const v4f ramp = { 0, 1, 2, 3 };
+    const v4f s = s0 + ramp * ds, step = all4f(ds * 4);
+    if (t->flat == FLAT_BLEND)
+        flat_pixels(t, p, y, x0, x1, cb, zb, (const uint16_t (*)[4])row, base, s, step, FLAT_BLEND);
+    else if (t->flat == FLAT_EDGE)
+        flat_pixels(t, p, y, x0, x1, cb, zb, (const uint16_t (*)[4])row, base, s, step, FLAT_EDGE);
+    else
+        flat_pixels(t, p, y, x0, x1, cb, zb, (const uint16_t (*)[4])row, base, s, step, FLAT_SOLID);
+    return 1;
+}
+
 /* ------------------------------------------------------------ the strips */
 
 static void draw_strip(int index, struct own *o)
@@ -424,7 +578,10 @@ static void draw_strip(int index, struct own *o)
             int x0 = (int)ceilf(l - 0.5f), x1 = (int)ceilf(r - 0.5f);
             if (x0 < x1) {
                 o->pixels[kind] += x1 - x0;
-                fn(t, p, y, x0, x1, o->color + (y - top) * pitch, o->depth + (y - top) * pitch, R.frame);
+                uint32_t *cb = o->color + (y - top) * pitch;
+                float *zb = o->depth + (y - top) * pitch;
+                if (!t->flat || !flat_line(t, p, y, x0, x1, cb, zb))
+                    fn(t, p, y, x0, x1, cb, zb, R.frame);
             }
         }
     }
@@ -640,6 +797,15 @@ void rdp_triangle(const rdp_paint *p, int changed, const rdp_vertex *a, const rd
     memcpy(t->cdx, dx + PLANES, sizeof(t->cdx));
     memcpy(t->cdy, dy + PLANES, sizeof(t->cdy));
     /* (what lies on a surface is a little nearer, or the two would flicker) */
+    t->flat = FLAT_NO;
+    if (p->textured && p->smooth_tex && p->cycles == 1 && !p->fog && !p->dither && a->q == b->q && b->q == c->q
+        && fabsf(dx[T]) / a->q * (right - left) < 2) {
+        const float *shade = !memcmp(a->c, b->c, sizeof(a->c)) && !memcmp(b->c, c->c, sizeof(a->c)) ? a->c : NULL;
+        int alpha = p->blend || p->edge;
+        t->flat_factor[3] = 255;
+        if (times_constant(p->color[0], 0, p, shade, t->flat_factor) && (!alpha || times_constant(p->alpha[0], 1, p, shade, t->flat_factor)))
+            t->flat = p->blend ? p->edge ? FLAT_NO : FLAT_BLEND : p->edge ? FLAT_EDGE : FLAT_SOLID;
+    }
     t->bias = p->decal ? 2 * (fabsf(dx[Z]) + fabsf(dy[Z])) + 4e-6f : 0;
     add();
 }

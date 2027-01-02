@@ -4,7 +4,8 @@
  * The game's synthesizer writes a list of commands for each 1/60 s of sound: decode these
  * notes, bring them to their pitch, mix them left and right. On the N64 the signal processor
  * (RSP) works through that list, in its 4 KB of memory; here this does. Each command does
- * what the decompiled microcode does (rsp/audio.s), down to the rounding.
+ * what the decompiled microcode does (rsp/audio.s), down to the rounding; only the notes' common volume is
+ * a little lower (A_SETVOL).
  *
  * Samples are in this processor's own byte order everywhere; ADPCM is bytes anyway.
  */
@@ -227,8 +228,10 @@ void pi_audio_list(const void *list, size_t commands)
         case A_SETVOL: {
             int side = !(flags & A_LEFT);
             if (flags & A_AUX) {
-                A.dry_gain = (int16_t)w0;
-                A.wet_gain = (int16_t)w1;
+                /* (the one thing that isn't as on the N64: all notes get a quarter less. Together they
+                 * were up to 2 dB more than 16 bits can hold, in Bowser's levels: cut off, which crackles.) */
+                A.dry_gain = (int16_t)((int16_t)w0 * 3 / 4);
+                A.wet_gain = (int16_t)((int16_t)w1 * 3 / 4);
             } else if (flags & A_VOL)
                 A.vol[side] = (int16_t)w0;
             else {

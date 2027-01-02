@@ -48,7 +48,14 @@ $(B)/assets: $(B)/source
 	cd $(TREE) && python3 extract_assets.py us > /dev/null
 	touch $@
 
+# The sound's way to the card, by itself, under the sanitizers (they found what made it hum)
+test:
+	mkdir -p $(B)
+	$(HOST_CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover -I$(HERE)/src -I$(HERE)/src/platform \
+		-o $(B)/test_sound $(HERE)/test/test_sound.c $(HERE)/src/sound.c -lm
+	$(B)/test_sound
+
 clean:
 	rm -rf $(B)
 
-.PHONY: all clean
+.PHONY: all test clean

@@ -114,6 +114,9 @@ static void write_it(void)
                    "late: the picture came a turn of the screen or more after its time. In drawing: copying = into the display's memory,\n"
                    "waiting = the first core for the last one. Pixels: shaded, textured, both (with or without fog), or mixed (see-through, cut out, rare).\n",
         title);
+    int empty, over, lowest;
+    pi_sound_health(&empty, &over, &lowest);
+    add(&p, &room, "sound: ran empty %d times, over %d times; the least in hand %d ms\n", empty, over, lowest / 32);
     add(&p, &room, "processor: %ld MHz, %ld degrees; version ", number_in("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq") / 1000,
         number_in("/sys/class/thermal/thermal_zone0/temp") / 1000);
     add_file(&p, &room, "/etc/rm64-version", 100);

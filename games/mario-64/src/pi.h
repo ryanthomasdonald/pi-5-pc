@@ -23,6 +23,8 @@ void pi_sound_stop(void);
 void pi_sound_rate(int hz);
 void pi_sound_put(const int16_t *lr, int frames);
 int pi_sound_waiting(void);     /* frames that have not been played yet */
+/* How often there was nothing to play, or too much; and the least that was waiting. */
+void pi_sound_health(int *empty, int *over, int *lowest);
 
 /* rsp_gfx.c: draws one display list into w x h pixels (XRGB8888). */
 void pi_gfx_start(void);
