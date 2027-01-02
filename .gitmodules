@@ -13,3 +13,8 @@
 	url = https://github.com/ryanthomasdonald/raspberry-half-life
 	branch = main
 	shallow = true
+[submodule "games/mario-64/decomp"]
+	path = games/mario-64/decomp
+	url = https://github.com/n64decomp/sm64
+	shallow = true
+	branch = master

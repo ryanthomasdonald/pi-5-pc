@@ -34,3 +34,9 @@ hub/setup/build-*/
 /output-hub*/
 __pycache__/
 /frame.ppm
+
+# Raspberry Mario 64: your own cartridge's data, and everything made with it
+*.z64
+*.n64
+*.v64
+/games/mario-64/build*/
