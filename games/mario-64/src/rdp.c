@@ -74,6 +74,8 @@ typedef struct {
     float bias;
     uint8_t flat;                       /* see flat_line */
     uint8_t flat_factor[4];
+    uint8_t solid, how, kind_of;
+    uint8_t even, even_shade[4];        /* the same shade at all corners */
 } prim;
 
 #define MAX_THREADS 8
@@ -98,7 +100,14 @@ static struct {
     int busy, stop;
     _Atomic int next;
     double waiting;
-    struct own { uint32_t *color; float *depth; int w; long pixels[RDP_KINDS]; double copying; } own[MAX_THREADS];
+    struct own {
+        uint32_t *color;
+        float *depth;
+        uint16_t *who;                  /* solid ones: who is in front, by its place in the strip's list; 0: none */
+        int w, solid_x0, solid_x1, solid_y0, solid_y1;
+        long pixels[RDP_KINDS], tried;
+        double copying;
+    } own[MAX_THREADS];
 } R = { .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER };
 
 /* ------------------------------------------------------------ the pixels */
@@ -212,10 +221,14 @@ INLINE quad sample(const rdp_paint *p, v4f s, v4f t, v4i last_s, v4i last_t, v4i
     return out;
 }
 
+/* What a pixel is made of. All but ANY: of texel, shade, or both multiplied, alpha too. (CUT_TEXEL: of the texel
+ * alone; the shade is there for the fog.) */
+enum { ANY, SOLID, SEEN_THROUGH, CUT_OUT, CUT_TEXEL };
+
 /* One line of a triangle: pixels [x0, x1). The kinds that most of the game is made of get a copy
- * of their own (KNOWN below), where the compiler leaves out what isn't needed. */
+ * of their own (KNOWN below), where the compiler leaves out what isn't needed. even: its shade is the same all over. */
 INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb,
-                 int textured, int smooth, int shaded, int simple, int fog, unsigned frame)
+                 int textured, int smooth, int shaded, int simple, int fog, int depth, int even, unsigned frame)
 {
     const float fx = (float)x0 - t->ox, fy = (float)y - t->oy;
     const v4f ramp = { 0, 1, 2, 3 };
@@ -231,10 +244,10 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
     c = (v4f){ t->c[0], t->c[1], t->c[2], t->c[3] } + cdx * fx + (v4f){ t->cdy[0], t->cdy[1], t->cdy[2], t->cdy[3] } * fy;
     cstep4 = cdx * 4;
 
-    const int z_test = p->z_test, z_write = p->z_write;
+    const int z_test = depth && p->z_test, z_write = depth && p->z_write;
     const v4f bias = all4f(t->bias);
-    const int kill = !simple && (p->edge || p->dither);
-    const int need_alpha = !simple && (p->blend || kill);
+    const int kill = simple == ANY && (p->edge || p->dither);
+    const int need_alpha = simple == ANY && (p->blend || kill);
 
     const int big = 1 << 30;
     const int ls = p->clamp_s >= 0 ? (int)(p->clamp_s * 256) : big, lt = p->clamp_t >= 0 ? (int)(p->clamp_t * 256) : big;
@@ -256,6 +269,13 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
         in[IN_COMBINED_A] = zero;
     }
     const quad fog_color = constant(p->fog_color);
+    if (shaded && even) {
+        uint8_t same[4];
+        for (int i = 0; i < 4; i++)
+            same[i] = t->even_shade[i];
+        in[IN_SHADE] = constant(same);
+    }
+    const v8s same_factor = shaded && even ? factor(in[IN_SHADE].lo) : zero.lo;
 
     for (int x = x0; x < x1; x += 4) {
         v4i mask;
@@ -274,11 +294,11 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
                 goto next;
         }
 
-        v4f w = all4f(1) / val[Q];
+        v4f w = textured || !even ? all4f(1) / val[Q] : val[Q];
         quad out;
         if (textured)
             in[IN_TEXEL] = sample(p, val[S] * w, val[T] * w, last_s, last_t, mask_s, mask_t, smooth);
-        if (shaded) {
+        if (shaded && !even) {
             /* (a little may be left over at the edges) */
             v4f k0 = c * w[0], k1 = (c + cdx) * w[1], k2 = (c + cdx * 2) * w[2], k3 = (c + cdx * 3) * w[3];
             in[IN_SHADE].lo = clamp255(halve(toint(k0 + 0.5f), toint(k1 + 0.5f)));
@@ -287,11 +307,16 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
 
         if (simple) {
             /* the color alone counts: shade, texel, or both multiplied */
-            if (textured && shaded) {
-                out.lo = mulr(in[IN_TEXEL].lo, factor(in[IN_SHADE].lo));
-                out.hi = mulr(in[IN_TEXEL].hi, factor(in[IN_SHADE].hi));
+            if (textured && shaded && simple != CUT_TEXEL) {
+                out.lo = mulr(in[IN_TEXEL].lo, even ? same_factor : factor(in[IN_SHADE].lo));
+                out.hi = mulr(in[IN_TEXEL].hi, even ? same_factor : factor(in[IN_SHADE].hi));
             } else
                 out = textured ? in[IN_TEXEL] : in[IN_SHADE];
+            if (simple == CUT_OUT || simple == CUT_TEXEL) {
+                mask &= (v4i)((v4u)narrow(out.lo, out.hi) >> 24) >= EDGE;
+                if (!any(mask))
+                    goto next;
+            }
         } else {
             if (textured)
                 in[IN_TEXEL_A] = alphas(in[IN_TEXEL]);
@@ -310,7 +335,7 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
         }
 
         quad a = zero;
-        if (need_alpha)
+        if (need_alpha || simple == SEEN_THROUGH)
             a = alphas(out);
         if (kill) {
             v4i a32 = { a.lo[0], a.lo[4], a.hi[0], a.hi[4] };
@@ -335,7 +360,7 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
 
         v4u there;
         memcpy(&there, cb + x, 16);
-        if (!simple && p->blend) {
+        if (simple == SEEN_THROUGH || (simple == ANY && p->blend)) {
             v8s dlo = low((v16b)there), dhi = high((v16b)there);
             out.lo = dlo + mulr(out.lo - dlo, factor(a.lo));
             out.hi = dhi + mulr(out.hi - dhi, factor(a.hi));
@@ -356,33 +381,72 @@ next:
 
 typedef void line_fn(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb, unsigned frame);
 
-#define KNOWN(name, textured, smooth, shaded, simple, fog) \
+#define KNOWN(name, textured, smooth, shaded, simple, fog, depth) \
     static void name(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb, unsigned frame) \
-    { line(t, p, y, x0, x1, cb, zb, textured, smooth, shaded, simple, fog, frame); }
-KNOWN(line_shade, 0, 0, 1, 1, 0)
-KNOWN(line_texture, 1, 1, 0, 1, 0)
-KNOWN(line_both, 1, 1, 1, 1, 0)
-KNOWN(line_shade_fog, 0, 0, 1, 1, 1)
-KNOWN(line_both_fog, 1, 1, 1, 1, 1)
-KNOWN(line_mixed_smooth, 1, 1, 1, 0, p->fog)
-KNOWN(line_mixed, p->textured, p->smooth_tex, p->shaded, 0, p->fog)
+    { line(t, p, y, x0, x1, cb, zb, textured, smooth, shaded, simple, fog, depth, 0, frame); } \
+    static void name##_even(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb, unsigned frame) \
+    { line(t, p, y, x0, x1, cb, zb, textured, smooth, shaded, simple, fog, depth, 1, frame); }
+/* (the solid kinds: who is in front is known by then, see draw_strip) */
+KNOWN(line_shade, 0, 0, 1, SOLID, 0, 0)
+KNOWN(line_texture, 1, 1, 0, SOLID, 0, 0)
+KNOWN(line_both, 1, 1, 1, SOLID, 0, 0)
+KNOWN(line_shade_fog, 0, 0, 1, SOLID, 1, 0)
+KNOWN(line_both_fog, 1, 1, 1, SOLID, 1, 0)
+KNOWN(line_solid, p->textured, p->smooth_tex, p->shaded, ANY, p->fog, 0)
+KNOWN(line_veil, 0, 0, 1, SEEN_THROUGH, 0, 1)
+KNOWN(line_water, 1, 1, 1, SEEN_THROUGH, 0, 1)
+KNOWN(line_cut, 1, 1, 0, CUT_OUT, 0, 1)
+KNOWN(line_cut_fog, 1, 1, 1, CUT_TEXEL, 1, 1)
+KNOWN(line_cut_both, 1, 1, 1, CUT_OUT, 0, 1)
+KNOWN(line_mixed_smooth, 1, 1, 1, ANY, p->fog, 1)
+KNOWN(line_mixed, p->textured, p->smooth_tex, p->shaded, ANY, p->fog, 1)
+
+/* Nothing behind it shows through: no blending, no holes. */
+static int is_solid(const rdp_paint *p)
+{
+    return !p->blend && !p->edge && !p->dither;
+}
 
 static int is(rdp_equation e, int a, int b, int c, int d)
 {
     return e.a == a && e.b == b && e.c == c && e.d == d;
 }
 
-static line_fn *choose(const rdp_paint *p)
+#define BOTH_WAYS(name) name, name##_even
+enum { HOW_SHADE, HOW_TEXTURE, HOW_BOTH, HOW_SHADE_FOG, HOW_BOTH_FOG, HOW_SOLID, HOW_VEIL, HOW_WATER, HOW_CUT, HOW_CUT_FOG,
+       HOW_CUT_BOTH, HOW_MIXED_SMOOTH, HOW_MIXED };
+static line_fn *const lines[] = {       /* (twice the HOW, + 1 if the shade is even) */
+    BOTH_WAYS(line_shade), BOTH_WAYS(line_texture), BOTH_WAYS(line_both), BOTH_WAYS(line_shade_fog), BOTH_WAYS(line_both_fog),
+    BOTH_WAYS(line_solid), BOTH_WAYS(line_veil), BOTH_WAYS(line_water), BOTH_WAYS(line_cut), BOTH_WAYS(line_cut_fog),
+    BOTH_WAYS(line_cut_both), BOTH_WAYS(line_mixed_smooth), BOTH_WAYS(line_mixed)
+};
+
+static int choose(const rdp_paint *p)
 {
-    if (!p->blend && !p->edge && !p->dither && p->cycles == 1) {
-        if (p->textured && p->smooth_tex && is(p->color[0], IN_TEXEL, IN_ZERO, IN_SHADE, IN_ZERO))
-            return p->fog ? line_both_fog : line_both;
-        if (p->color[0].c == IN_ZERO && p->color[0].d == IN_SHADE)
-            return p->fog ? line_shade_fog : line_shade;
-        if (!p->fog && p->textured && p->smooth_tex && p->color[0].c == IN_ZERO && p->color[0].d == IN_TEXEL)
-            return line_texture;
+    const rdp_equation c = p->color[0], a = p->alpha[0];
+    const int smooth = p->textured && p->smooth_tex;
+    const int is_texel = smooth && (c.a == c.b || c.c == IN_ZERO) && c.d == IN_TEXEL, is_shade = (c.a == c.b || c.c == IN_ZERO) && c.d == IN_SHADE;
+    const int is_both = smooth && p->shaded && is(c, IN_TEXEL, IN_ZERO, IN_SHADE, IN_ZERO);
+
+    if (p->cycles == 1 && is_solid(p)) {
+        if (is_both)
+            return p->fog ? HOW_BOTH_FOG : HOW_BOTH;
+        if (is_shade)
+            return p->fog ? HOW_SHADE_FOG : HOW_SHADE;
+        if (is_texel && !p->fog)
+            return HOW_TEXTURE;
+    } else if (p->cycles == 1 && !p->dither && p->blend != p->edge) {
+        const int alpha_both = is(a, IN_TEXEL_A, IN_ZERO, IN_SHADE_A, IN_ZERO), alpha_plain = a.a == a.b || a.c == IN_ZERO;
+        if (p->blend && !p->fog && is_both && alpha_both)
+            return HOW_WATER;
+        if (p->blend && !p->fog && is_shade && p->shaded && alpha_plain && a.d == IN_SHADE_A)
+            return HOW_VEIL;
+        if (p->edge && is_texel && alpha_plain && a.d == IN_TEXEL_A && (!p->fog || p->shaded))
+            return p->fog ? HOW_CUT_FOG : HOW_CUT;
+        if (p->edge && !p->fog && is_both && alpha_both)
+            return HOW_CUT_BOTH;
     }
-    return p->textured && p->smooth_tex ? line_mixed_smooth : line_mixed;
+    return is_solid(p) ? HOW_SOLID : smooth ? HOW_MIXED_SMOOTH : HOW_MIXED;
 }
 
 /* ------------------------------------------------------------ flat ones */
@@ -426,7 +490,7 @@ static int times_constant(rdp_equation e, int alpha, const rdp_paint *p, const f
 INLINE void flat_pixels(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb,
                         const uint16_t (*row)[4], int base, v4f s, v4f step_s, int kind)
 {
-    const int z_test = p->z_test, z_write = p->z_write;
+    const int z_test = kind != FLAT_SOLID && p->z_test, z_write = kind != FLAT_SOLID && p->z_write;
     const float z0 = t->v[Z] + t->dx[Z] * ((float)x0 - t->ox) + t->dy[Z] * ((float)y - t->oy);
     const v4f ramp = { 0, 1, 2, 3 }, step_z = all4f(t->dx[Z] * 4), bias = all4f(t->bias);
     const v4i first = { base, base, base, base };
@@ -537,19 +601,122 @@ static int flat_line(const prim *t, const rdp_paint *p, int y, int x0, int x1, u
 
 /* ------------------------------------------------------------ the strips */
 
+/* Where a triangle is on a line: pixels [x0, x1). (A pixel belongs to who covers its middle: none twice, none
+ * left out between neighbours.) */
+INLINE int span(const prim *t, const rdp_paint *p, int y, int *x0, int *x1)
+{
+    float yc = (float)y + 0.5f;
+    int lower = yc >= t->ymid;
+    float xa = t->ex[0] + (yc - t->ey[0]) * t->slope[0];
+    float xb = t->ex[1 + lower] + (yc - t->ey[1 + lower]) * t->slope[1 + lower];
+    float l = t->long_left ? xa : xb, r = t->long_left ? xb : xa;
+    l = l < p->x0 ? p->x0 : l > p->x1 ? p->x1 : l;
+    r = r < p->x0 ? p->x0 : r > p->x1 ? p->x1 : r;
+    *x0 = (int)ceilf(l - 0.5f);
+    *x1 = (int)ceilf(r - 0.5f);
+    return *x0 < *x1;
+}
+
+/* One line of a solid triangle, but only its depth, and its number where it is in front. */
+static void cover(const prim *t, const rdp_paint *p, int y, int x0, int x1, float *zb, uint16_t *who, uint16_t id)
+{
+    if (!p->z_test && !p->z_write) {
+        for (int x = x0; x < x1; x++)
+            who[x] = id;
+        return;
+    }
+    const v4f ramp = { 0, 1, 2, 3 }, step4 = all4f(t->dx[Z] * 4), bias = all4f(t->bias);
+    const v8s count = { 0, 1, 2, 3, 4, 5, 6, 7 }, me = all8s(id);
+    const v4i always = p->z_test ? (v4i){ 0 } : (v4i){ -1, -1, -1, -1 };
+    v4f z = t->v[Z] + t->dx[Z] * ((float)x0 - t->ox) + t->dy[Z] * ((float)y - t->oy) + ramp * t->dx[Z];
+
+    for (int x = x0; x < x1; x += 8) {
+        v4f za = z, zc = z + step4, a, c;
+        z = zc + step4;
+        v8s old;
+        memcpy(&a, zb + x, 16);
+        memcpy(&c, zb + x + 4, 16);
+        memcpy(&old, who + x, 16);
+        v4i ma = ((za - bias) <= a) | always, mc = ((zc - bias) <= c) | always;
+        if (x + 8 > x1) {
+            v8s in = count < all8s(x1 - x);
+            ma &= (v4i)__builtin_shuffle(in, (v8s){ 0, 0, 1, 1, 2, 2, 3, 3 });
+            mc &= (v4i)__builtin_shuffle(in, (v8s){ 4, 4, 5, 5, 6, 6, 7, 7 });
+        }
+        v8s m = halve(ma, mc);
+        old = (old & ~m) | (me & m);
+        memcpy(who + x, &old, 16);
+        if (p->z_write) {
+            a = (v4f)(((v4i)za & ma) | ((v4i)a & ~ma));
+            c = (v4f)(((v4i)zc & mc) | ((v4i)c & ~mc));
+            memcpy(zb + x, &a, 16);
+            memcpy(zb + x + 4, &c, 16);
+        }
+    }
+}
+
+/* The solid ones so far, painted: each pixel once, by the one that is in front. */
+static void paint_solid(struct own *o, const struct strip *s, int top, int pitch)
+{
+    for (int y = o->solid_y0; y < o->solid_y1; y++) {
+        uint16_t *who = o->who + (y - top) * pitch;
+        uint32_t *cb = o->color + (y - top) * pitch;
+        int x = o->solid_x0;
+        const int end = o->solid_x1;
+        while (x < end) {
+            const uint16_t id = who[x];
+            int from = x;
+            /* (as far as it is the same one: eight at a time) */
+            const v8s me = all8s(id);
+            for (x++; x + 8 <= end; x += 8) {
+                v8s eight;
+                memcpy(&eight, who + x, 16);
+                if (!all((v4i)(eight == me) == -1))     /* (two 16-bit answers in each of the four) */
+                    break;
+            }
+            while (x < end && who[x] == id)
+                x++;
+            if (!id)
+                continue;
+            const prim *t = &R.prims[s->of[id - 1]];
+            const rdp_paint *p = &R.paints[t->color];
+            o->pixels[t->kind_of] += x - from;
+            if (!t->flat || !flat_line(t, p, y, from, x, cb, NULL))
+                lines[t->how * 2 + t->even](t, p, y, from, x, cb, NULL, R.frame);
+        }
+        memset(who + o->solid_x0, 0, (size_t)(end - o->solid_x0) * 2);
+    }
+    o->solid_y0 = o->solid_x0 = 1 << 20;
+    o->solid_y1 = o->solid_x1 = 0;
+}
+
+/* First who is in front, then the colors, as long as all is solid: then hills and walls that others hide cost
+ * next to nothing. What one can see through comes in its turn, over what is there. */
 static void draw_strip(int index, struct own *o)
 {
     const int top = index * RDP_STRIP, bottom = top + RDP_STRIP < R.h ? top + RDP_STRIP : R.h;
     const int pitch = o->w;
     const struct strip *s = &R.strips[index];
 
-    for (int i = 0; i < pitch * (bottom - top); i++)
-        o->color[i] = 0xff000000u;
+    /* (black to begin with, unless the game fills all of it first, as it nearly always does) */
+    int filled = 0;
+    for (int k = 0; k < s->n && !filled; k++) {
+        const prim *t = &R.prims[s->of[k]];
+        if (t->kind == TRIANGLE)
+            break;
+        filled = t->kind == FILL && t->x0 <= 0 && t->x1 >= R.w && t->y0 <= top && t->y1 >= bottom;
+    }
+    if (!filled)
+        for (int i = 0; i < pitch * (bottom - top); i++)
+            o->color[i] = 0xff000000u;
+    o->solid_y0 = o->solid_x0 = 1 << 20;
+    o->solid_y1 = o->solid_x1 = 0;
     for (int k = 0; k < s->n; k++) {
         const prim *t = &R.prims[s->of[k]];
-        int y0 = t->y0 > top ? t->y0 : top, y1 = t->y1 < bottom ? t->y1 : bottom;
+        int y0 = t->y0 > top ? t->y0 : top, y1 = t->y1 < bottom ? t->y1 : bottom, x0, x1;
 
         if (t->kind != TRIANGLE) {
+            paint_solid(o, s, top, pitch);
             for (int y = y0; y < y1; y++) {
                 uint32_t *cb = o->color + (y - top) * pitch;
                 float *zb = o->depth + (y - top) * pitch;
@@ -564,27 +731,29 @@ static void draw_strip(int index, struct own *o)
         }
 
         const rdp_paint *p = &R.paints[t->color];
-        line_fn *fn = choose(p);
-        const int kind = fn == line_both || fn == line_both_fog ? RDP_BOTH : fn == line_shade || fn == line_shade_fog ? RDP_SHADED : fn == line_texture ? RDP_TEXTURED : RDP_MIXED;
-        for (int y = y0; y < y1; y++) {
-            float yc = (float)y + 0.5f;
-            int lower = yc >= t->ymid;
-            float xa = t->ex[0] + (yc - t->ey[0]) * t->slope[0];
-            float xb = t->ex[1 + lower] + (yc - t->ey[1 + lower]) * t->slope[1 + lower];
-            float l = t->long_left ? xa : xb, r = t->long_left ? xb : xa;
-            l = l < p->x0 ? p->x0 : l > p->x1 ? p->x1 : l;
-            r = r < p->x0 ? p->x0 : r > p->x1 ? p->x1 : r;
-            /* (a pixel belongs to who covers its middle: none twice, none left out between neighbours) */
-            int x0 = (int)ceilf(l - 0.5f), x1 = (int)ceilf(r - 0.5f);
-            if (x0 < x1) {
-                o->pixels[kind] += x1 - x0;
+        if (t->solid && k < 65535) {
+            for (int y = y0; y < y1; y++)
+                if (span(t, p, y, &x0, &x1)) {
+                    o->tried += x1 - x0;
+                    cover(t, p, y, x0, x1, o->depth + (y - top) * pitch, o->who + (y - top) * pitch, (uint16_t)(k + 1));
+                    o->solid_x0 = x0 < o->solid_x0 ? x0 : o->solid_x0;
+                    o->solid_x1 = x1 > o->solid_x1 ? x1 : o->solid_x1;
+                }
+            o->solid_y0 = y0 < o->solid_y0 ? y0 : o->solid_y0;
+            o->solid_y1 = y1 > o->solid_y1 ? y1 : o->solid_y1;
+            continue;
+        }
+        paint_solid(o, s, top, pitch);
+        for (int y = y0; y < y1; y++)
+            if (span(t, p, y, &x0, &x1)) {
                 uint32_t *cb = o->color + (y - top) * pitch;
                 float *zb = o->depth + (y - top) * pitch;
+                o->pixels[t->kind_of] += x1 - x0;
                 if (!t->flat || !flat_line(t, p, y, x0, x1, cb, zb))
-                    fn(t, p, y, x0, x1, cb, zb, R.frame);
+                    lines[t->how * 2 + t->even](t, p, y, x0, x1, cb, zb, R.frame);
             }
-        }
     }
+    paint_solid(o, s, top, pitch);
     double t0 = pi_now();
     for (int y = top; y < bottom; y++)
         memcpy(R.to + (size_t)y * (size_t)R.w, o->color + (y - top) * pitch, (size_t)R.w * 4);
@@ -593,18 +762,22 @@ static void draw_strip(int index, struct own *o)
 
 static void work(struct own *o)
 {
-    int pitch = (R.w + 7) & ~3;         /* (four pixels are written at a time) */
+    int pitch = (R.w + 15) & ~7;        /* (up to eight pixels are written at a time) */
     if (o->w != pitch) {
         free(o->color);
         free(o->depth);
+        free(o->who);
         o->color = aligned_alloc(64, (size_t)(pitch * RDP_STRIP * 4 + 63) & ~63u);
         o->depth = aligned_alloc(64, (size_t)(pitch * RDP_STRIP * 4 + 63) & ~63u);
-        if (!o->color || !o->depth)
+        o->who = aligned_alloc(64, (size_t)(pitch * RDP_STRIP * 2 + 63) & ~63u);
+        if (!o->color || !o->depth || !o->who)
             abort();
+        memset(o->who, 0, (size_t)(pitch * RDP_STRIP) * 2);
         o->w = pitch;
     }
     memset(o->pixels, 0, sizeof(o->pixels));
     o->copying = 0;
+    o->tried = 0;
     for (int i; (i = atomic_fetch_add(&R.next, 1)) < R.nstrips;)
         draw_strip(i, o);
 }
@@ -806,6 +979,15 @@ void rdp_triangle(const rdp_paint *p, int changed, const rdp_vertex *a, const rd
         if (times_constant(p->color[0], 0, p, shade, t->flat_factor) && (!alpha || times_constant(p->alpha[0], 1, p, shade, t->flat_factor)))
             t->flat = p->blend ? p->edge ? FLAT_NO : FLAT_BLEND : p->edge ? FLAT_EDGE : FLAT_SOLID;
     }
+    t->even = 1;
+    for (int i = 0; i < 4; i++) {
+        t->even &= fabsf(a->c[i] - b->c[i]) < 0.02f && fabsf(a->c[i] - c->c[i]) < 0.02f;
+        t->even_shade[i] = (uint8_t)(a->c[i] < 0 ? 0 : a->c[i] > 255 ? 255 : a->c[i] + 0.5f);
+    }
+    t->solid = (uint8_t)is_solid(p);
+    t->how = (uint8_t)choose(p);
+    t->kind_of = t->how == HOW_BOTH || t->how == HOW_BOTH_FOG ? RDP_BOTH : t->how == HOW_SHADE || t->how == HOW_SHADE_FOG ? RDP_SHADED
+               : t->how == HOW_TEXTURE ? RDP_TEXTURED : RDP_MIXED;
     t->bias = p->decal ? 2 * (fabsf(dx[Z]) + fabsf(dy[Z])) + 4e-6f : 0;
     add();
 }
@@ -839,6 +1021,7 @@ void rdp_get_stats(rdp_stats *s)
         for (int k = 0; k < RDP_KINDS; k++)
             s->of_kind[k] += (double)R.own[i].pixels[k] / R.w / R.h;
         s->copying += R.own[i].copying / R.threads;
+        s->tried += (double)R.own[i].tried / R.w / R.h;
     }
     for (int k = 0; k < RDP_KINDS; k++)
         s->overdraw += s->of_kind[k];

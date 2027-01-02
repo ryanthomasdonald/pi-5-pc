@@ -5,7 +5,7 @@
  *   rsp_audio.c   the audio microcode          sound.c   its output, to the sound card
  *   rsp_gfx.c     the graphics microcode       rdp.c     the drawing, on all cores
  *   pads.c        controllers and keyboard     save.c    the cartridge's 512 bytes
- *   slow.c        notes of what was slow
+ *   slow.c        notes of what was slow       tween.c   the pictures between the game's steps
  */
 #ifndef PI_H
 #define PI_H
@@ -26,9 +26,17 @@ int pi_sound_waiting(void);     /* frames that have not been played yet */
 /* How often there was nothing to play, or too much; and the least that was waiting. */
 void pi_sound_health(int *empty, int *over, int *lowest);
 
-/* rsp_gfx.c: draws one display list into w x h pixels (XRGB8888). */
+/* rsp_gfx.c: draws one display list into w x h pixels (XRGB8888); or the picture halfway from the
+ * step before to this one. */
 void pi_gfx_start(void);
-void pi_gfx_run(const void *list, uint32_t *to, int w, int h);
+void pi_gfx_run(const void *list, uint32_t *to, int w, int h, int between);
+
+/* tween.c: what is halfway. ready: after a step, whether there is a halfway; cut: no, as the camera jumped.
+ * of: the matrix to take for this one (NULL: itself). next: the step is done with. */
+int pi_tween_ready(void);
+int pi_tween_cut(void);
+const float (*pi_tween_of(const void *matrix))[4];
+void pi_tween_next(void);
 
 /* pads.c */
 typedef struct {
@@ -53,11 +61,13 @@ void pi_keep_text(const char *name, char *text);
 
 /* slow.c: where the time goes, for each level */
 typedef struct {
-    double world, sound, list, drawing;     /* seconds */
+    double world, sound, list, drawing;     /* seconds; list and drawing: of one picture, the slower if there were two */
+    double total;                           /* to the slower picture, all that had to be done before it */
     rdp_stats d;
-    int late;
+    int late;                               /* one came later than it should have */
+    int alone;                              /* there was no time for one in between */
 } pi_turn;
-void pi_slow_turn(const pi_turn *t, int w, int h);
+void pi_slow_turn(const pi_turn *t, int w, int h, double budget);
 void pi_slow_end(void);
 const char *pi_level_name(void);
 

@@ -22,7 +22,7 @@
 #define WORST 8
 #define PAUSED 2                /* PLAY_MODE_PAUSED, level_update.c */
 
-static const double steps[] = { 10, 15, 20, 25, 30, 33.3 };
+static const double steps[] = { 6, 8, 10, 12, 14, 16.7, 20, 25, 33.3 };
 #define STEPS (int)(sizeof(steps) / sizeof(steps[0]))
 
 typedef struct {
@@ -33,7 +33,7 @@ typedef struct {
 } turn;
 
 static struct place {
-    int level, area, turns, late, in_step[STEPS + 1];
+    int level, area, turns, late, alone, in_step[STEPS + 1];
     pi_turn sum;
     double total;
     turn worst[WORST];
@@ -54,11 +54,6 @@ const char *pi_level_name(void)
 {
     int l = gCurrLevelNum;
     return l > 0 && l < (int)(sizeof(names) / sizeof(names[0])) && names[l] ? names[l] : "title";
-}
-
-static double total_of(const pi_turn *t)
-{
-    return t->world + t->sound + t->list + t->drawing;
 }
 
 static void add(char **to, size_t *room, const char *fmt, ...)
@@ -109,9 +104,11 @@ static void write_it(void)
 
     if (!text)
         return;
-    add(&p, &room, "Raspberry Mario 64: where the time goes. Milliseconds; the game has 33.3 for a picture.\n%s\n"
+    add(&p, &room, "Raspberry Mario 64: where the time goes, in milliseconds. %s.\n"
+                   "The game moves 30 times a second. At 60 pictures, each of its turns has two: one halfway from the turn before, and its own.\n"
+                   "What a turn is counted as is its slower picture, with all that had to be done before it.\n"
                    "world: the game itself; sound: its synthesizer; list: corners, lights, textures; drawing: the pixels, on all cores.\n"
-                   "late: the picture came a turn of the screen or more after its time. In drawing: copying = into the display's memory,\n"
+                   "late: a picture came a turn of the screen or more after its time. alone: no time for the one in between. In drawing: copying = into the display's memory,\n"
                    "waiting = the first core for the last one. Pixels: shaded, textured, both (with or without fog), or mixed (see-through, cut out, rare).\n",
         title);
     int empty, over, lowest;
@@ -126,9 +123,9 @@ static void write_it(void)
             continue;
         const double k = 1e3 / q->turns;
         int l = q->level;
-        add(&p, &room, "\n%s, area %d: %d pictures, %d late. Average %.1f = world %.1f, sound %.1f, list %.1f, drawing %.1f "
+        add(&p, &room, "\n%s, area %d: %d turns, %d late, %d alone. Average %.1f = world %.1f, sound %.1f, list %.1f, drawing %.1f "
                        "(of it copying %.1f, waiting %.1f); %d triangles; each pixel drawn " KINDS "\n   ",
-            l > 0 && l < (int)(sizeof(names) / sizeof(names[0])) && names[l] ? names[l] : "title", q->area, q->turns, q->late,
+            l > 0 && l < (int)(sizeof(names) / sizeof(names[0])) && names[l] ? names[l] : "title", q->area, q->turns, q->late, q->alone,
             q->total * k, q->sum.world * k, q->sum.sound * k, q->sum.list * k, q->sum.drawing * k,
             q->sum.d.copying * k, q->sum.d.waiting * k, q->sum.d.triangles / q->turns, kinds(&q->sum.d, 1.0 / q->turns));
         for (int s = 0; s <= STEPS; s++)
@@ -137,9 +134,9 @@ static void write_it(void)
         add(&p, &room, " the slowest:\n");
         for (int w = 0; w < WORST && q->worst[w].total > 0; w++) {
             const turn *u = &q->worst[w];
-            add(&p, &room, "    %5.1f at %4d:%02d%s  world %.1f, sound %.1f, list %.1f, drawing %.1f (%.1f, %.1f); %d triangles; " KINDS "; "
+            add(&p, &room, "    %5.1f at %4d:%02d%s%s  world %.1f, sound %.1f, list %.1f, drawing %.1f (%.1f, %.1f); %d triangles; " KINDS "; "
                            "Mario at %d %d %d, %s (%08x)\n",
-                u->total * 1e3, (int)u->at / 60, (int)u->at % 60, u->t.late ? " late" : "     ", u->t.world * 1e3, u->t.sound * 1e3,
+                u->total * 1e3, (int)u->at / 60, (int)u->at % 60, u->t.late ? " late" : "     ", u->t.alone ? " alone" : "", u->t.world * 1e3, u->t.sound * 1e3,
                 u->t.list * 1e3, u->t.drawing * 1e3, u->t.d.copying * 1e3, u->t.d.waiting * 1e3, u->t.d.triangles, kinds(&u->t.d, 1), u->x, u->y, u->z,
                 doing[(u->action & ACT_GROUP_MASK) >> 6], u->action);
         }
@@ -150,14 +147,14 @@ static void write_it(void)
     news = 0;
 }
 
-void pi_slow_turn(const pi_turn *t, int w, int h)
+void pi_slow_turn(const pi_turn *t, int w, int h, double budget)
 {
     static struct place *now;
 
     if (on < 0) {
         on = pi_setting("RM64_SLOW_LOG", 1);
         start = pi_now();
-        snprintf(title, sizeof(title), "%dx%d", w, h);
+        snprintf(title, sizeof(title), "%dx%d, %.1f milliseconds for a picture", w, h, budget * 1e3);
     }
     if (!on)
         return;
@@ -183,13 +180,14 @@ void pi_slow_turn(const pi_turn *t, int w, int h)
         return;
     }
 
-    double total = total_of(t);
+    double total = t->total;
     int s = 0;
     while (s < STEPS && total * 1e3 > steps[s])
         s++;
     now->in_step[s]++;
     now->turns++;
     now->late += t->late;
+    now->alone += t->alone;
     now->total += total;
     now->sum.world += t->world;
     now->sum.sound += t->sound;

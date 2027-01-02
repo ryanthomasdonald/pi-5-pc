@@ -65,6 +65,7 @@ static struct {
     rdp_paint paint;
     int paint_old, paint_sent;
     uint32_t unknown[8];
+    int between;                /* drawing the picture halfway from the step before */
 } G;
 
 /* ------------------------------------------------------------ textures */
@@ -632,6 +633,9 @@ static void move_word(uint32_t w0, uint32_t w1)
 
 static void matrix(uint32_t how, const Mtx *m)
 {
+    const float (*middle)[4] = G.between ? pi_tween_of(m) : NULL;
+    if (middle)
+        m = (const Mtx *)middle;
     how = (how & 0xff) ^ G_MTX_PUSH;
     if (how & G_MTX_PROJECTION) {
         if (how & G_MTX_LOAD)
@@ -851,8 +855,9 @@ void pi_gfx_start(void)
     rdp_start();
 }
 
-void pi_gfx_run(const void *list, uint32_t *to, int w, int h)
+void pi_gfx_run(const void *list, uint32_t *to, int w, int h, int between)
 {
+    G.between = between;
     G.w = w;
     G.h = h;
     G.scale = (float)h / SCREEN_HEIGHT;

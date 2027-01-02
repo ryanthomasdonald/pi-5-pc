@@ -8,7 +8,7 @@
  * game's own code: src/game/main.c, the threads, and crash_screen.c.
  *
  * A turn, 30 a second, as on the N64: the controller is read, the world moves on, its sound is made,
- * its picture is drawn and shown. The screen's own 60 (or any other) a second are waited for.
+ * its pictures are drawn and shown: its own, and before that one from halfway (tween.c).
  */
 #include <ctype.h>
 #include <math.h>
@@ -266,7 +266,12 @@ static struct {
     const char *shots, *shots_to;
     double spent[3];            /* the world, its sound, drawing */
     pi_turn sum;                /* since the statistics were drawn last */
-    int sum_of, sum_late;
+    int sum_of, sum_late, sum_alone;
+    int sixty;                  /* a picture between every two of the game's turns */
+    int always, between_too;    /* for tests: also if there is no time; and in the shots */
+    int hiccup;                 /* ...and every so many turns one that takes far too long */
+    int pause;                  /* so many turns without one in between: there was no time */
+    double due, cost;           /* when this turn's picture should be there; what the last one took to draw */
     double worst, began;
     int stats;
 } D;
@@ -302,12 +307,18 @@ static void show_stats(void)
         LINE("LIST", "%.1f MS", D.sum.list * k);
         LINE("DRAWING", "%.1f MS", D.sum.drawing * k);
         LINE("TRIANGLES", "%d", D.sum.d.triangles / D.sum_of);
-        LINE("OVERDRAW", "%.1fX", D.sum.d.overdraw / D.sum_of);
+        LINE("OVERDRAW", "%.1fX OF %.1fX", D.sum.d.overdraw / D.sum_of, D.sum.d.tried / D.sum_of);
+        LINE("PICTURE", "%.1f OF %.1f MS", D.sum.total * k, (D.sixty ? D.refreshes / 2 : D.refreshes) * D.period * 1e3);
         LINE("LATE", "%d", D.sum_late);
         if (D.sum_late)
             l[n - 1].colour = 0xffd23c;
+        if (D.sixty) {
+            LINE("AT 30", "%d OF %d", D.sum_alone, D.sum_of);
+            if (D.sum_alone)
+                l[n - 1].colour = 0xffd23c;
+        }
         memset(&D.sum, 0, sizeof(D.sum));
-        D.sum_of = D.sum_late = 0;
+        D.sum_of = D.sum_late = D.sum_alone = 0;
     }
     LINE("PRESENT", "%s%s", D.info.hardware ? "HARDWARE" : "CPU", D.info.no_copy ? ", NO COPY" : "");
 #undef LINE
@@ -360,23 +371,28 @@ static void open_picture(void)
     D.period = D.info.refresh_mhz > 0 ? 1000.0 / D.info.refresh_mhz : 1 / 60.0;
     D.refreshes = (int)lround(TURN / D.period);
     D.refreshes = D.refreshes < 1 ? 1 : D.refreshes;
-    printf("picture: %dx%d, %d of the screen's turns each\n", D.w, D.h, D.refreshes);
+    D.hiccup = pi_setting("RM64_HICCUP_TEST", 0);
+    D.always = D.between_too = pi_setting("RM64_TWEEN_TEST", 0);
+    D.sixty = D.always || (!headless && D.refreshes >= 2 && pi_setting("RM64_FPS", 60) >= 60);
+    printf("picture: %dx%d, each turn of the game is %d of the screen's%s\n", D.w, D.h, D.refreshes,
+           D.sixty ? ", with a picture in between" : "");
     if (!headless) {
         D.stats = rst_level_from_env() != RST_OFF;
-        rst_start(RST_VERBOSE, (int)lround(1 / (D.refreshes * D.period)));
+        rst_start(RST_VERBOSE, (int)lround((D.sixty ? 2 : 1) / (D.refreshes * D.period)));
     }
 }
 
 /* For tests: RM64_SHOTS="100 250" writes those turns' pictures into the folder RM64_SHOTS_TO. */
-static void take_shot(const uint32_t *px)
+static void take_shot(const uint32_t *px, int between)
 {
     char name[300];
     int used = 0, at;
 
     if (!D.shots || sscanf(D.shots, "%d%n", &at, &used) != 1 || at > D.frames)
         return;
-    D.shots += used;
-    snprintf(name, sizeof(name), "%s/%05d.ppm", D.shots_to ? D.shots_to : ".", D.frames);
+    if (!between)
+        D.shots += used;
+    snprintf(name, sizeof(name), "%s/%05d%s.ppm", D.shots_to ? D.shots_to : ".", D.frames, between ? "-between" : "");
     FILE *f = fopen(name, "wb");
     if (!f)
         return;
@@ -407,29 +423,102 @@ static void end(void)
     _exit(0);
 }
 
-/* The game has finished a turn: this is its picture. */
-void exec_display_list(struct SPTask *task)
+/* Draws the turn's list, as it is or halfway from the one before. */
+static uint32_t *draw(const struct SPTask *task, int between, pi_turn *t, double before_it)
 {
-    double t0 = pi_now(), t1, t2, listed, late = 0;
-
-    make_sound();
-    t1 = pi_now();
-
+    double t0 = pi_now(), t1, t2;
     uint32_t *to = headless ? NULL : rv_frame();
+
     if (!to)
         to = D.own;
-    pi_gfx_run(task->task.t.data_ptr, to, D.w, D.h);
-    listed = pi_now();
+    pi_gfx_run(task->task.t.data_ptr, to, D.w, D.h, between);
+    t1 = pi_now();
     rdp_draw();
     t2 = pi_now();
-    take_shot(to);
+    D.cost = t2 - t0;
+    if (before_it + D.cost > t->total) {
+        t->list = t1 - t0;
+        t->drawing = t2 - t1;
+        t->total = before_it + D.cost;
+        rdp_get_stats(&t->d);
+    }
+    rst_add_display(t2 - t0);
+    return to;
+}
+
+/* Shows it, this many of the screen's turns after the last one. Says whether it was later. */
+static int show(const uint32_t *px, int refreshes)
+{
+    if (refreshes > 1 && !D.fast)
+        sleep_until(D.shown + (refreshes - 1) * D.period + 0.001);
+    if (pi_pads_stats())
+        D.stats = !D.stats;
+    int w = 0, h = 0;
+    const uint32_t *panel = D.stats ? rst_panel(&w, &h) : NULL;
+    static unsigned drawn;
+    rv_set_overlay(panel, w, h);
+    if (panel && rst_panel_serial() != drawn) {
+        drawn = rst_panel_serial();
+        rv_overlay_changed();
+    }
+    /* (each second: what it says is the average since the last time) */
+    static double said;
+    if (panel && D.sum_of && pi_now() > said + 1) {
+        said = pi_now();
+        show_stats();
+    }
+    rv_present(px);
+    rst_frame();
+    rv_wait_ready();
+    double last = D.shown;
+    D.shown = pi_now();
+    return last > 0 && D.shown - last > (refreshes + 0.5) * D.period;
+}
+
+/* The game has finished a turn: these are its pictures. The one between the last turn and this comes first, half a turn
+ * before the turn's own, which comes when it would without. If there is no time for two, there is one: the
+ * game itself never gets slower for them. */
+void exec_display_list(struct SPTask *task)
+{
+    const double t0 = pi_now(), whole = D.refreshes * D.period;
+    pi_turn t = { .world = D.began > 0 ? t0 - D.began : 0 };
+    int half = D.sixty ? D.refreshes / 2 : 0, missed = 0;
+
+    if (D.hiccup && D.frames % D.hiccup == 0)
+        usleep(45000);
+    make_sound();
+    t.sound = pi_now() - t0;
+    if (D.began > 0 && !headless)
+        rst_add_logic(t.world + t.sound);
+
+    /* late already? Then this turn catches up. And what took too long a moment ago will now. */
+    if (D.due > 0 && pi_now() > D.due - whole + 0.6 * D.period)
+        D.pause = D.pause > 4 ? D.pause : 4;
+    if (half && D.cost > (D.pause ? 0.86 : 0.94) * half * D.period)
+        D.pause = D.pause > 15 ? D.pause : 15;
+    int halfway = half && pi_tween_ready();
+    if (halfway && D.pause > 0 && !D.always)
+        halfway = 0, t.alone = 1;
+    if (D.pause > 0)
+        D.pause--;
+
+    if (halfway) {
+        const uint32_t *px = draw(task, 1, &t, t.world + t.sound);
+        if (D.between_too)
+            take_shot(px, 1);
+        if (!headless)
+            missed |= show(px, half);
+    }
+    const uint32_t *px = draw(task, 0, &t, halfway ? 0 : t.world + t.sound);
+    take_shot(px, 0);
+    pi_tween_next();
 
     if (D.began > 0) {
-        D.spent[0] += t0 - D.began;
-        D.worst = t2 - D.began > D.worst ? t2 - D.began : D.worst;
+        D.spent[0] += t.world;
+        D.worst = t.total > D.worst ? t.total : D.worst;
     }
-    D.spent[1] += t1 - t0;
-    D.spent[2] += t2 - t1;
+    D.spent[1] += t.sound;
+    D.spent[2] += t.list + t.drawing;
     D.frames++;
     D.counted++;
     if (D.frames == D.from) {
@@ -438,44 +527,28 @@ void exec_display_list(struct SPTask *task)
         D.worst = 0;
     }
     if (!headless) {
-        if (D.began > 0)
-            rst_add_logic(t1 - D.began);
-        /* Not before the last one has been up for all but one of its turns. */
-        if (D.refreshes > 1 && !D.fast)
-            sleep_until(D.shown + (D.refreshes - 1) * D.period + 0.001);
-        if (pi_pads_stats())
-            D.stats = !D.stats;
-        int w = 0, h = 0;
-        const uint32_t *panel = D.stats ? rst_panel(&w, &h) : NULL;
-        static unsigned drawn;
-        rv_set_overlay(panel, w, h);
-        if (panel && rst_panel_serial() != drawn) {
-            drawn = rst_panel_serial();
-            rv_overlay_changed();
-            show_stats();
-        }
-        rv_present(to);
-        rst_add_display(t2 - t1);
-        rst_frame();
-        rv_wait_ready();
-        late = D.shown;
-        D.shown = pi_now();
-        /* (half a turn of the screen more than planned: it was the next one) */
-        late = D.began > 0 && D.shown - late > (D.refreshes + 0.5) * D.period;
+        /* (behind, it comes a turn of the screen sooner, until the time is made up) */
+        int rest = halfway ? D.refreshes - half : D.refreshes, due = D.due > 0 ? (int)lround((D.due - D.shown) / D.period) : rest;
+        missed |= show(px, due < 1 ? 1 : due < rest ? due : rest);
+        /* (when the next turn's picture should be there; after a long stop, from here on) */
+        D.due = D.due <= 0 || D.shown > D.due + 3 * whole || D.shown < D.due - whole ? D.shown + whole : D.due + whole;
+        /* the screen's turns and ours drift apart a little: this is where it really is */
+        D.due += remainder(D.shown - D.due, D.period) * 0.1;
     }
     if (D.began > 0) {
-        rdp_stats s;
-        rdp_get_stats(&s);
-        pi_turn t = { t0 - D.began, t1 - t0, listed - t1, t2 - listed, s, late != 0 };
-        pi_slow_turn(&t, D.w, D.h);
+        t.late = missed;
+        pi_slow_turn(&t, D.w, D.h, half ? half * D.period : whole);
         D.sum.world += t.world;
         D.sum.sound += t.sound;
         D.sum.list += t.list;
         D.sum.drawing += t.drawing;
-        D.sum.d.triangles += s.triangles;
-        D.sum.d.overdraw += s.overdraw;
+        D.sum.total += t.total;
+        D.sum.d.triangles += t.d.triangles;
+        D.sum.d.overdraw += t.d.overdraw;
+        D.sum.d.tried += t.d.tried;
         D.sum_of++;
         D.sum_late += t.late;
+        D.sum_alone += t.alone;
     }
     if (told_to_end || pi_pads_quit() || (D.last && D.frames >= D.last))
         end();

@@ -13,6 +13,10 @@ picture, ALSA for the sound, evdev for the controllers. No desktop, no SDL, no O
 > **Status: it plays on a real Pi 5**, at 1920x1200 and its 30 pictures a second, with an N64 controller on a 4dapter and sound over HDMI, up
 > to the first star so far. See "How far it is".
 
+* **60 pictures a second.** The game's world still moves 30 times a second, as on the N64: all that Mario does depends on it. Between
+  every two of its steps another picture is drawn, with everything halfway from where it was to where it is. It costs no delay.
+  Where there is no time for it, it is left out, and the game keeps its speed. `RM64_FPS=30` is as it was.
+* **Mario in full, near and far.** The N64 took a Mario with fewer corners from a few steps away on.
 * **1920x1200, drawn by all four cores.** One of the N64's pixels is exactly 5x5 of the screen's. Textures and colors are as on the N64.
 * **Really wide**: on a 16:10 or 16:9 screen you see more at the sides, nothing is stretched. 4:3 is a setting.
 * **Saves are ordinary `.eep` files**, as emulators and cartridge readers have them, in a folder on the card that any computer can open.
@@ -62,7 +66,8 @@ It is a development image: `root` can log in with the password `mario` over SSH 
 | Start | Start | Enter | pause |
 | L + R + Z + Start, held | the same | Esc | back to the title, from the beginning |
 
-F3 switches the statistics. They are on at first: LATE, WORLD, DRAWING and OVERDRAW say what a dip is made of. And
+F3 switches the statistics. They are on at first: PICTURE is the time that one takes, of the time there is;
+LATE, AT 30 (steps without a picture in between), WORLD, DRAWING and OVERDRAW say what a dip is made of. And
 `slow-frames.txt` on the card has the same for each level, with where Mario was in the slowest moments (pause the game before you
 pull the plug: that is when it is written).
 
@@ -93,7 +98,11 @@ blows up before the camera. The sound hummed at times. Both are mended since, no
 
 **Not tried yet**: playing it through.
 
-**Not there**: 60 pictures a second. The game's world moves 30 times a second, as on the N64, and each picture is shown twice. Rumble.
+**60 pictures a second** are not tried on a Pi yet. On a PC about as fast, at 1920x1200, with random input in the first area of 30 levels, a picture takes
+4 to 12 ms on average of the 16.7 there are. The slowest ones are over that in Dire, Dire Docks (23 ms: water before water), and
+when King Bob-omb blows up (28 ms); Jolly Roger Bay just fits (16 ms).
+
+**Not there**: Rumble.
 
 ## How it works
 
@@ -103,7 +112,8 @@ patches/      what had to change in it: little
 src/          in the console's place
   console.c     the operating system's calls, the frame loop
   rsp_gfx.c     the graphics microcode: display lists, lights, clipping, textures
-  rdp.c         the rasterizer
+  rdp.c         the rasterizer: who is in front first, then each pixel once
+  tween.c       the pictures between the game's steps
   rsp_audio.c   the audio microcode                     sound.c   to the sound card's rate
   pads.c        controllers                             save.c    the cartridge's memory
   slow.c        notes of what was slow: slow-frames.txt
