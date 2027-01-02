@@ -11,7 +11,7 @@ picture, ALSA for the sound, evdev for the controllers. No desktop, no SDL, no O
 [Raspberry Half-Life](https://github.com/ryanthomasdonald/raspberry-half-life), and shares its hardware layer with them.
 
 > **Status: new.** On a PC and in an emulator of the Pi's processor it plays, with sound, saves and the adapter's USB reports. It has not
-> run on a real Pi 5 yet: "How far it is", below.
+> run on a real Pi 5 yet: see "How far it is".
 
 * **1920x1200, drawn by all four cores.** One of the N64's pixels is exactly 5x5 of the screen's. Textures and colors are as on the N64.
 * **Really wide**: on a 16:10 or 16:9 screen you see more at the sides, nothing is stretched. 4:3 is a setting.
@@ -85,6 +85,8 @@ On the card's `MARIO64` drive:
 * The title, its demos, a new game, the castle; every one of the 31 levels with random input, without a memory error (GCC's
   address and undefined behavior sanitizers).
 * The program for the Pi's processor makes the same pictures and the same sound as the PC's, bit for bit (QEMU).
+* The finished SD card image in an emulator: it starts into the game; a pretend 4dapter, with the real one's USB reports, is
+  plugged in while it runs and plays; saves and `slow-frames.txt` get on the card.
 
 **Not tried yet**: a real Pi 5 (speed, sound over HDMI), a real 4dapter, playing it through.
 

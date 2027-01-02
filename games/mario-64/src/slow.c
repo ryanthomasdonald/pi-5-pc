@@ -119,7 +119,7 @@ static void write_it(void)
     add_file(&p, &room, "/etc/rm64-version", 100);
     for (int i = 0; i < n; i++) {
         const struct place *q = &places[i];
-        if (!q->turns)
+        if (q->turns < 30)          /* (passing through) */
             continue;
         const double k = 1e3 / q->turns;
         int l = q->level;
