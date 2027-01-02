@@ -68,8 +68,8 @@ static void add(char **to, size_t *room, const char *fmt, ...)
     }
 }
 
-#define KINDS "%.2f shaded + %.2f textured + %.2f both + %.2f mixed"
-#define kinds(d, k) (d)->of_kind[RDP_SHADED] * (k), (d)->of_kind[RDP_TEXTURED] * (k), (d)->of_kind[RDP_BOTH] * (k), (d)->of_kind[RDP_MIXED] * (k)
+#define KINDS "%.2f shaded + %.2f textured + %.2f both + %.2f mixed, %.2f smoke"
+#define kinds(d, k) (d)->of_kind[RDP_SHADED] * (k), (d)->of_kind[RDP_TEXTURED] * (k), (d)->of_kind[RDP_BOTH] * (k), (d)->of_kind[RDP_MIXED] * (k), (d)->piled * (k)
 
 static long number_in(const char *path)
 {
@@ -109,7 +109,8 @@ static void write_it(void)
                    "What a turn is counted as is its slower picture, with all that had to be done before it.\n"
                    "world: the game itself; sound: its synthesizer; list: corners, lights, textures; drawing: the pixels, on all cores.\n"
                    "late: a picture came a turn of the screen or more after its time. alone: no time for the one in between. In drawing: copying = into the display's memory,\n"
-                   "waiting = the first core for the last one. Pixels: shaded, textured, both (with or without fog), or mixed (see-through, cut out, rare).\n",
+                   "waiting = the first core for the last one. Pixels: shaded, textured, both (with or without fog), or mixed (see-through, cut out, rare).\n"
+                   "Smoke: so many times the screen, one before the other, but found out for every 16th pixel only.\n",
         title);
     int empty, over, lowest;
     pi_sound_health(&empty, &over, &lowest);
@@ -196,6 +197,7 @@ void pi_slow_turn(const pi_turn *t, int w, int h, double budget)
     now->sum.d.triangles += t->d.triangles;
     now->sum.d.copying += t->d.copying;
     now->sum.d.waiting += t->d.waiting;
+    now->sum.d.piled += t->d.piled;
     for (int k = 0; k < RDP_KINDS; k++)
         now->sum.d.of_kind[k] += t->d.of_kind[k];
     news = 1;

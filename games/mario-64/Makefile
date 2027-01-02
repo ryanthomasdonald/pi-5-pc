@@ -14,7 +14,7 @@ B        ?= $(HERE)/build
 ROM      ?= $(HERE)/baserom.us.z64
 BACKEND  ?= drm
 CROSS_COMPILE ?=
-CPU      ?= $(if $(CROSS_COMPILE),,-mssse3)
+CPU      ?= $(if $(CROSS_COMPILE),,-msse4.1)
 MORE     ?=
 HOST_CC  ?= gcc
 HOST_CXX ?= g++
@@ -48,12 +48,16 @@ $(B)/assets: $(B)/source
 	cd $(TREE) && python3 extract_assets.py us > /dev/null
 	touch $@
 
-# The sound's way to the card, by itself, under the sanitizers (they found what made it hum)
+# The sound's way to the card and the rasterizer, each by itself, under the sanitizers (they found what made it hum)
 test:
 	mkdir -p $(B)
 	$(HOST_CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover -I$(HERE)/src -I$(HERE)/src/platform \
 		-o $(B)/test_sound $(HERE)/test/test_sound.c $(HERE)/src/sound.c -lm
 	$(B)/test_sound
+	$(HOST_CC) -O1 -g $(if $(filter x86_64,$(shell uname -m)),-msse4.1) -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover \
+		-I$(HERE)/src -I$(HERE)/src/platform -I$(HERE)/decomp/include -I$(HERE)/decomp/src \
+		-o $(B)/test_rdp $(HERE)/test/test_rdp.c $(HERE)/src/rdp.c -lm -lpthread
+	$(B)/test_rdp
 
 clean:
 	rm -rf $(B)

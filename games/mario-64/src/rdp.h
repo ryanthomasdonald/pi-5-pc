@@ -56,6 +56,9 @@ void rdp_stop(void);
 void rdp_begin(uint32_t *to, int w, int h);
 /* (only looked at when `changed`; the same one goes on otherwise) */
 void rdp_triangle(const rdp_paint *p, int changed, const rdp_vertex *a, const rdp_vertex *b, const rdp_vertex *c);
+/* For what comes: one unit of the world is so many pixels, times q; depth changes so much with q. (0, 0: nothing in perspective.)
+ * rim: solid triangles get a rim against gaps between them (rdp.c). */
+void rdp_lens(float unit, float depth, int rim);
 void rdp_fill(int x0, int y0, int x1, int y1, uint32_t color);
 void rdp_clear_depth(int x0, int y0, int x1, int y1);
 void rdp_draw(void);
@@ -67,6 +70,7 @@ typedef struct {
     double overdraw;            /* how often each pixel was painted */
     double tried;               /* how many solid things it had before or behind each other */
     double of_kind[RDP_KINDS];  /* the same, by kind */
+    double piled;               /* smoke before smoke, found out for every 16th pixel only: not in the others */
     double copying;             /* seconds: into the picture, one core's share */
     double waiting;             /* seconds: the first core for the last one */
 } rdp_stats;

@@ -36,6 +36,10 @@ void pi_gfx_run(const void *list, uint32_t *to, int w, int h, int between);
 int pi_tween_ready(void);
 int pi_tween_cut(void);
 const float (*pi_tween_of(const void *matrix))[4];
+/* and this display list (a shadow's is another) */
+const void *pi_tween_list(const void *list);
+/* of the level itself, or a part of it that moves as a whole (not Mario, and not what isn't in the world) */
+int pi_tween_is_level(const void *matrix);
 void pi_tween_next(void);
 
 /* pads.c */

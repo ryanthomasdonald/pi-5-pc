@@ -9,10 +9,15 @@
 #include <PR/gbi.h>
 
 /* An object is about to be drawn, and where it is; one that was just made (or an old one's place in memory was). */
-void pi_tween_object(const void *object, const f32 pos[3]);
+/* alive: with an animation: Mario, those he meets, doors. */
+void pi_tween_object(const void *object, const f32 pos[3], int alive);
 void pi_tween_new(const void *object);
 /* A matrix from a model to the camera's space: of this node, in this object (or none), held by that one (or none). */
 void pi_tween_matrix(const Mtx *m, const void *node, const void *object, const void *held);
+/* A shadow: where is it halfway from the last step, if it moves? Then another one is made for there, and here are both. */
+int pi_tween_shadow_at(const void *node, const void *object, const void *held, const f32 pos[3], f32 at[3]);
+void pi_tween_shadow(const Mtx *m, const void *node, const void *object, const void *held, const f32 pos[3],
+                     const void *list, const f32 at[3], const void *list_there);
 /* The world to the camera's space; and the lens: these say what the others are made of. */
 void pi_tween_camera(const Mtx *m, const void *node, const f32 pos[3], const f32 focus[3]);
 void pi_tween_lens(const Mtx *m, const void *node);

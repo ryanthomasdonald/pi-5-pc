@@ -10,14 +10,16 @@ picture, ALSA for the sound, evdev for the controllers. No desktop, no SDL, no O
 [Raspberry Quake](https://github.com/ryanthomasdonald/raspberry-quake) and
 [Raspberry Half-Life](https://github.com/ryanthomasdonald/raspberry-half-life), and shares its hardware layer with them.
 
-> **Status: it plays on a real Pi 5**, at 1920x1200 and its 30 pictures a second, with an N64 controller on a 4dapter and sound over HDMI, up
-> to the first star so far. See "How far it is".
+> **Status: it plays on a real Pi 5**, at 1920x1200 and 60 pictures a second, with an N64 controller on a 4dapter and sound over HDMI, past
+> King Bob-omb and King Whomp so far. See "How far it is".
 
 * **60 pictures a second.** The game's world still moves 30 times a second, as on the N64: all that Mario does depends on it. Between
   every two of its steps another picture is drawn, with everything halfway from where it was to where it is. It costs no delay.
   Where there is no time for it, it is left out, and the game keeps its speed. `RM64_FPS=30` is as it was.
 * **Mario in full, near and far.** The N64 took a Mario with fewer corners from a few steps away on.
 * **1920x1200, drawn by all four cores.** One of the N64's pixels is exactly 5x5 of the screen's. Textures and colors are as on the N64.
+* **No gaps.** The levels have 5000 places where two surfaces do not quite meet, by a unit or two. One of the N64's pixels hid
+  that, five across do not: there the sky shone through. Here each of the level's surfaces goes on a little, behind what is beside it.
 * **Really wide**: on a 16:10 or 16:9 screen you see more at the sides, nothing is stretched. 4:3 is a setting.
 * **Saves are ordinary `.eep` files**, as emulators and cartridge readers have them, in a folder on the card that any computer can open.
 * **Made to have its plug pulled**: the card is written to only for the moment that the game saves.
@@ -85,8 +87,10 @@ On the card's `MARIO64` drive:
 
 ## How far it is
 
-**Tried on a real Pi 5** (2 January 2027): a new game up to the first star, about 14,000 pictures: 7 of them late, all when King Bob-omb
-blows up before the camera. The sound hummed at times. Both are mended since, not tried there yet.
+**Tried on a real Pi 5** (2 January 2027), at 60 pictures a second: Bob-omb Battlefield and Whomp's Fortress with their kings, and the
+castle, 16,000 steps of the game. 99 of 100 had their picture in between; an average one took 8 to 9 ms of the 16.7 there are. 35 were
+late, the worst when the two kings blew up (68 and 128 ms). Shadows flickered, and one saw the gaps in the levels. All of that
+is mended since, and everything is drawn faster, but that is not tried there yet.
 
 **Tried on a PC**:
 
@@ -98,9 +102,8 @@ blows up before the camera. The sound hummed at times. Both are mended since, no
 
 **Not tried yet**: playing it through.
 
-**60 pictures a second** are not tried on a Pi yet. On a PC about as fast, at 1920x1200, with random input in the first area of 30 levels, a picture takes
-4 to 12 ms on average of the 16.7 there are. The slowest ones are over that in Dire, Dire Docks (23 ms: water before water), and
-when King Bob-omb blows up (28 ms); Jolly Roger Bay just fits (16 ms).
+**How long a picture takes**, on a PC about as fast, at 1920x1200, with random input in the first area of 30 levels: 3 to 8 ms on average.
+The slowest one was 16 ms, in Dire, Dire Docks (water before water); when King Bob-omb blows up it is less than 12.
 
 **Not there**: Rumble.
 

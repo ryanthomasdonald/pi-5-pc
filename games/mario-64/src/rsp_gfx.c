@@ -65,6 +65,7 @@ static struct {
     rdp_paint paint;
     int paint_old, paint_sent;
     uint32_t unknown[8];
+    int is_level;               /* the model's matrix is one of the level: no gaps between its triangles, please */
     int between;                /* drawing the picture halfway from the step before */
 } G;
 
@@ -335,6 +336,11 @@ static void load_corners(const Vtx *v, int first, int n)
         into_model(G.look[1].dir, G.look[1].model);
         G.lights_old = 0;
     }
+    /* in perspective, one unit is so many pixels (times q) */
+    if (G.proj[2][3] < 0)
+        rdp_lens(hypotf(G.proj[1][0] * G.vp_sx, G.proj[1][1] * G.vp_sy) * G.scale, fabsf(G.proj[3][2]) / 2, G.is_level);
+    else
+        rdp_lens(0, 0, 0);
     for (int i = 0; i < n; i++, v++) {
         corner *c = &G.v[first + i];
         const float x = v->v.ob[0], y = v->v.ob[1], z = v->v.ob[2];
@@ -500,6 +506,7 @@ static void rectangle(unsigned xl, unsigned yl, unsigned xh, unsigned yh, float 
     rdp_vertex v[4];
 
     set_paint();
+    rdp_lens(0, 0, 0);
     G.paint_old = 1;
     rdp_paint p = G.paint;
     p.z_test = p.z_write = 0;
@@ -634,6 +641,8 @@ static void move_word(uint32_t w0, uint32_t w1)
 static void matrix(uint32_t how, const Mtx *m)
 {
     const float (*middle)[4] = G.between ? pi_tween_of(m) : NULL;
+    if ((how & G_MTX_LOAD) && !(how & G_MTX_PROJECTION))
+        G.is_level = pi_tween_is_level(m);
     if (middle)
         m = (const Mtx *)middle;
     how = (how & 0xff) ^ G_MTX_PUSH;
@@ -686,7 +695,7 @@ static void run(const Gfx *g)
                     return;
                 back[deep++] = g;
             }
-            g = (const Gfx *)ram - 1;
+            g = (const Gfx *)(G.between ? pi_tween_list(ram) : ram) - 1;
             break;
         case G_ENDDL:
             if (deep == 0)
@@ -872,7 +881,7 @@ void pi_gfx_run(const void *list, uint32_t *to, int w, int h, int between)
         for (int j = 0; j < 4; j++)
             G.mv[0][i][j] = G.proj[i][j] = i == j;
     G.mvp_old = G.paint_old = 1;
-    G.paint_sent = 0;
+    G.paint_sent = G.is_level = 0;
     rdp_begin(to, w, h);
     run(list);
 }

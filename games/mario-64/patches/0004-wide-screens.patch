@@ -1,4 +1,4 @@
-The title's backdrop goes on to the sides, and the file select's board lies on wood.
+The title's backdrop goes on to the sides, the file select's board lies on wood, and the coins are beside the stars.
 
 diff --git a/levels/menu/geo.c b/levels/menu/geo.c
 index d4d8b4b..6c93455 100644
@@ -13,6 +13,29 @@ index d4d8b4b..6c93455 100644
              GEO_CLOSE_NODE(),
          GEO_CLOSE_NODE(),
          GEO_ZBUFFER(1),
+diff --git a/src/game/hud.c b/src/game/hud.c
+index 2d94dce..e76c423 100644
+--- a/src/game/hud.c
++++ b/src/game/hud.c
+@@ -267,9 +267,18 @@ void render_hud_mario_lives(void) {
+  * Renders the amount of coins collected.
+  */
+ void render_hud_coins(void) {
++#ifdef PI
++    // as far from the stars as on the N64, which are at the right edge of any screen
++    s32 x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(SCREEN_WIDTH - 168);
++
++    print_text(x, HUD_TOP_Y, "+"); // 'Coin' glyph
++    print_text(x + 16, HUD_TOP_Y, "*"); // 'X' glyph
++    print_text_fmt_int(x + 30, HUD_TOP_Y, "%d", gHudDisplay.coins);
++#else
+     print_text(168, HUD_TOP_Y, "+"); // 'Coin' glyph
+     print_text(184, HUD_TOP_Y, "*"); // 'X' glyph
+     print_text_fmt_int(198, HUD_TOP_Y, "%d", gHudDisplay.coins);
++#endif
+ }
+ 
+ #ifdef VERSION_JP
 diff --git a/src/menu/intro_geo.c b/src/menu/intro_geo.c
 index bfa85b8..7b5c50e 100644
 --- a/src/menu/intro_geo.c
