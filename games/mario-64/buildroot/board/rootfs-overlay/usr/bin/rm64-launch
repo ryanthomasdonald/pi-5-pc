@@ -20,7 +20,7 @@ if [ -r /boot/rm64.env ]; then
 fi
 
 export HOME=/tmp
-export RM64_SAVES=/boot/Saves
+export RM64_SAVES=/boot/Saves RM64_LOGS=/boot RM64_LOG=/tmp/rm64.log
 # The drive is only made writable while the game saves (src/platform/bootrw.h). Only
 # on the device: never remount a PC's /boot.
 if [ -e /etc/rm64-version ]; then

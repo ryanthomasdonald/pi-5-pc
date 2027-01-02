@@ -61,7 +61,14 @@ void rdp_clear_depth(int x0, int y0, int x1, int y1);
 void rdp_draw(void);
 
 /* of the last picture */
-typedef struct { int triangles, paints, threads; } rdp_stats;
+enum { RDP_SHADED, RDP_TEXTURED, RDP_BOTH, RDP_MIXED, RDP_KINDS };  /* MIXED: blended, cut out, ... */
+typedef struct {
+    int triangles, paints, threads;
+    double overdraw;            /* how often each pixel was drawn, or tried and found hidden */
+    double of_kind[RDP_KINDS];  /* the same, by kind */
+    double copying;             /* seconds: into the picture, one core's share */
+    double waiting;             /* seconds: the first core for the last one */
+} rdp_stats;
 void rdp_get_stats(rdp_stats *s);
 
 #endif

@@ -10,6 +10,7 @@
  * A turn, 30 a second, as on the N64: the controller is read, the world moves on, its sound is made,
  * its picture is drawn and shown. The screen's own 60 (or any other) a second are waited for.
  */
+#include <ctype.h>
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -75,10 +76,13 @@ int pi_setting(const char *name, int otherwise)
     return e && *e ? atoi(e) : otherwise;
 }
 
-/* (src/platform's statistics ask how busy a music player of its own is: there is none) */
+/* The synthesizer's work, for the statistics (MUSIC): seconds spent, and how many of sound that made. */
+static volatile double sound_work, sound_made;
+
 void rm_load(double *cpu_seconds, double *audio_seconds)
 {
-    *cpu_seconds = *audio_seconds = 0;
+    *cpu_seconds = sound_work;
+    *audio_seconds = sound_made;
 }
 
 static void sleep_until(double when)
@@ -226,12 +230,15 @@ u32 osAiGetLength(void)
 /* (the game's src/audio/heap.c asks for some too, while it waits for the notes to end) */
 void pi_sound_piece(void)
 {
+    double t0 = pi_now();
     struct SPTask *t = create_next_audio_frame_task();
     if (!t)
         return;
     /* (the size is in the N64's: 8 bytes each) */
     pi_audio_list(t->task.t.data_ptr, t->task.t.data_size / sizeof(u64));
     pi_sound_put(gCurrAiBuffer, gAiBufferLengths[gCurrAiBufferIndex]);
+    sound_work += pi_now() - t0;
+    sound_made += gAiBufferLengths[gCurrAiBufferIndex] / 32000.0;
 }
 
 static void make_sound(void)
@@ -258,6 +265,8 @@ static struct {
     int fast;
     const char *shots, *shots_to;
     double spent[3];            /* the world, its sound, drawing */
+    pi_turn sum;                /* since the statistics were drawn last */
+    int sum_of, sum_late;
     double worst, began;
     int stats;
 } D;
@@ -273,19 +282,30 @@ static void show_stats(void)
 {
     rst_line l[RST_MAX_VIDEO];
     int n = 0;
-    rdp_stats s;
-    rv_timing t;
 
-    rdp_get_stats(&s);
-    rv_get_timing(&t);
     rv_get_info(&D.info);
 #define LINE(name, ...) (l[n].label = name, l[n].colour = 0xffffff, snprintf(l[n].value, sizeof(l[n].value), __VA_ARGS__), n++)
     LINE("MONITOR", "%s", D.info.monitor[0] ? D.info.monitor : "UNKNOWN");
     LINE("MODE", "%dX%d %d.%02dHZ", D.info.phys_w, D.info.phys_h, D.info.refresh_mhz / 1000, D.info.refresh_mhz % 1000 / 10);
     LINE("GAME", "%dX%d %s", D.w, D.h, D.w * 3 == D.h * 4 ? "4:3" : "WIDE");
-    LINE("TRIANGLES", "%d", s.triangles);
+    if (D.sum_of) {
+        const double k = 1e3 / D.sum_of;
+        LINE("LEVEL", "%s, %d", pi_level_name(), gCurrAreaIndex);
+        for (char *c = l[n - 1].value; *c; c++)
+            *c = *c == '_' ? ' ' : (char)toupper((unsigned char)*c);
+        LINE("WORLD", "%.1f MS", D.sum.world * k);
+        LINE("SOUND", "%.1f MS, %d IN HAND", D.sum.sound * k, pi_sound_waiting() / 32);
+        LINE("LIST", "%.1f MS", D.sum.list * k);
+        LINE("DRAWING", "%.1f MS", D.sum.drawing * k);
+        LINE("TRIANGLES", "%d", D.sum.d.triangles / D.sum_of);
+        LINE("OVERDRAW", "%.1fX", D.sum.d.overdraw / D.sum_of);
+        LINE("LATE", "%d", D.sum_late);
+        if (D.sum_late)
+            l[n - 1].colour = 0xffd23c;
+        memset(&D.sum, 0, sizeof(D.sum));
+        D.sum_of = D.sum_late = 0;
+    }
     LINE("PRESENT", "%s%s", D.info.hardware ? "HARDWARE" : "CPU", D.info.no_copy ? ", NO COPY" : "");
-    LINE("SOUND", "%d MS IN HAND", pi_sound_waiting() / 32);
 #undef LINE
     rst_set_video(l, n);
 }
@@ -369,6 +389,7 @@ static void end(void)
     if (headless && D.counted)
         printf("time: %d turns; in ms, on average: world %.3f, sound %.3f, picture %.3f; slowest turn %.1f\n", D.counted,
                D.spent[0] * 1e3 / D.counted, D.spent[1] * 1e3 / D.counted, D.spent[2] * 1e3 / D.counted, D.worst * 1e3);
+    pi_slow_end();
     pi_save_stop();
     pi_sound_stop();
     pi_pads_stop();
@@ -385,7 +406,7 @@ static void end(void)
 /* The game has finished a turn: this is its picture. */
 void exec_display_list(struct SPTask *task)
 {
-    double t0 = pi_now(), t1, t2;
+    double t0 = pi_now(), t1, t2, listed, late = 0;
 
     make_sound();
     t1 = pi_now();
@@ -394,9 +415,10 @@ void exec_display_list(struct SPTask *task)
     if (!to)
         to = D.own;
     pi_gfx_run(task->task.t.data_ptr, to, D.w, D.h);
+    listed = pi_now();
     rdp_draw();
-    take_shot(to);
     t2 = pi_now();
+    take_shot(to);
 
     if (D.began > 0) {
         D.spent[0] += t0 - D.began;
@@ -432,7 +454,24 @@ void exec_display_list(struct SPTask *task)
         rst_add_display(t2 - t1);
         rst_frame();
         rv_wait_ready();
+        late = D.shown;
         D.shown = pi_now();
+        /* (half a turn of the screen more than planned: it was the next one) */
+        late = D.began > 0 && D.shown - late > (D.refreshes + 0.5) * D.period;
+    }
+    if (D.began > 0) {
+        rdp_stats s;
+        rdp_get_stats(&s);
+        pi_turn t = { t0 - D.began, t1 - t0, listed - t1, t2 - listed, s, late != 0 };
+        pi_slow_turn(&t, D.w, D.h);
+        D.sum.world += t.world;
+        D.sum.sound += t.sound;
+        D.sum.list += t.list;
+        D.sum.drawing += t.drawing;
+        D.sum.d.triangles += s.triangles;
+        D.sum.d.overdraw += s.overdraw;
+        D.sum_of++;
+        D.sum_late += t.late;
     }
     if (told_to_end || pi_pads_quit() || (D.last && D.frames >= D.last))
         end();

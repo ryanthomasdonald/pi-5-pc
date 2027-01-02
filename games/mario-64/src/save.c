@@ -26,6 +26,8 @@ static struct {
     pthread_cond_t changed;
     uint8_t now[EEPROM_SIZE];   /* in the game's byte order */
     int dirty, stop, running;
+    const char *text_name;      /* a text to write (pi_keep_text) */
+    char *text;
     char path[256];
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
 
@@ -87,14 +89,47 @@ static int write_file(const uint8_t *bytes)
     return ok;
 }
 
+static void write_text(const char *name, const char *text)
+{
+    static int again;
+    const char *dir = getenv("RM64_LOGS");
+    char path[256], before[256];
+
+    if (!dir || !*dir)
+        return;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    snprintf(before, sizeof(before), "%s/before-%s", dir, name);
+    rb_writable(1);
+    if (!again++)
+        rename(path, before);
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs(text, f);
+        fflush(f);
+        fsync(fileno(f));
+        fclose(f);
+    }
+    rb_writable(0);
+}
+
 static void *keep(void *arg)
 {
     uint8_t bytes[EEPROM_SIZE];
 
     pthread_mutex_lock(&S.lock);
     for (;;) {
-        while (!S.dirty && !S.stop)
+        while (!S.dirty && !S.text && !S.stop)
             pthread_cond_wait(&S.changed, &S.lock);
+        if (!S.dirty && S.text) {
+            char *text = S.text;
+            const char *name = S.text_name;
+            S.text = NULL;
+            pthread_mutex_unlock(&S.lock);
+            write_text(name, text);
+            free(text);
+            pthread_mutex_lock(&S.lock);
+            continue;
+        }
         if (!S.dirty)
             break;
         /* (the game writes a file, its copy, then the scores: all of it at once) */
@@ -149,6 +184,16 @@ void pi_save_write(int at, const void *from, int n)
         S.dirty = 1;
         pthread_cond_signal(&S.changed);
     }
+    pthread_mutex_unlock(&S.lock);
+}
+
+void pi_keep_text(const char *name, char *text)
+{
+    pthread_mutex_lock(&S.lock);
+    free(S.text);               /* (an older one that nobody had the time for) */
+    S.text = text;
+    S.text_name = name;
+    pthread_cond_signal(&S.changed);
     pthread_mutex_unlock(&S.lock);
 }
 

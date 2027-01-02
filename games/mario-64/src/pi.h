@@ -5,12 +5,14 @@
  *   rsp_audio.c   the audio microcode          sound.c   its output, to the sound card
  *   rsp_gfx.c     the graphics microcode       rdp.c     the drawing, on all cores
  *   pads.c        controllers and keyboard     save.c    the cartridge's 512 bytes
+ *   slow.c        notes of what was slow
  */
 #ifndef PI_H
 #define PI_H
 
 #include <stddef.h>
 #include <stdint.h>
+#include "rdp.h"
 
 /* rsp_audio.c: works through one list of audio commands */
 void pi_audio_list(const void *list, size_t commands);
@@ -43,6 +45,19 @@ void pi_save_start(void);
 void pi_save_read(int at, void *to, int n);
 void pi_save_write(int at, const void *from, int n);
 void pi_save_stop(void);        /* waits until all is on the card */
+/* Writes a text into the folder RM64_LOGS, by the same thread; it frees it. The one from the last
+ * time the game ran is kept beside it, as "before-NAME". */
+void pi_keep_text(const char *name, char *text);
+
+/* slow.c: where the time goes, for each level */
+typedef struct {
+    double world, sound, list, drawing;     /* seconds */
+    rdp_stats d;
+    int late;
+} pi_turn;
+void pi_slow_turn(const pi_turn *t, int w, int h);
+void pi_slow_end(void);
+const char *pi_level_name(void);
 
 double pi_now(void);            /* seconds */
 int pi_setting(const char *name, int otherwise);

@@ -62,7 +62,9 @@ It is a development image: `root` can log in with the password `mario` over SSH 
 | Start | Start | Enter | pause |
 | L + R + Z + Start, held | the same | Esc | back to the title, from the beginning |
 
-F3 switches the statistics.
+F3 switches the statistics. They are on at first: LATE, WORLD, DRAWING and OVERDRAW say what a dip is made of. And
+`slow-frames.txt` on the card has the same for each level, with where Mario was in the slowest moments (pause the game before you
+pull the plug: that is when it is written).
 
 **The 4dapter** is found by itself, now or when it is plugged in later, with any of its HID firmwares (default, Single, ALT,
 4-player): in all of them the N64's socket is the last of the joysticks it shows, and its buttons are in the same order. The
@@ -99,6 +101,7 @@ src/          in the console's place
   rdp.c         the rasterizer
   rsp_audio.c   the audio microcode                     sound.c   to the sound card's rate
   pads.c        controllers                             save.c    the cartridge's memory
+  slow.c        notes of what was slow: slow-frames.txt
   platform/     display, sound, keyboard, statistics: the siblings' hardware layer
 buildroot/    the system (BR2_EXTERNAL)
 test/         the image in an emulator, and a 4dapter that isn't there

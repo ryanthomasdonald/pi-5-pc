@@ -95,7 +95,8 @@ static struct {
     unsigned round;
     int busy, stop;
     _Atomic int next;
-    struct own { uint32_t *color; float *depth; int w; } own[MAX_THREADS];
+    double waiting;
+    struct own { uint32_t *color; float *depth; int w; long pixels[RDP_KINDS]; double copying; } own[MAX_THREADS];
 } R = { .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER };
 
 /* ------------------------------------------------------------ the pixels */
@@ -210,7 +211,7 @@ INLINE quad sample(const rdp_paint *p, v4f s, v4f t, v4i last_s, v4i last_t, v4i
 /* One line of a triangle: pixels [x0, x1). The kinds that most of the game is made of get a copy
  * of their own (KNOWN below), where the compiler leaves out what isn't needed. */
 INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb,
-                 int textured, int smooth, int shaded, int simple, unsigned frame)
+                 int textured, int smooth, int shaded, int simple, int fog, unsigned frame)
 {
     const float fx = (float)x0 - t->ox, fy = (float)y - t->oy;
     const v4f ramp = { 0, 1, 2, 3 };
@@ -230,7 +231,6 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
     const v4f bias = all4f(t->bias);
     const int kill = !simple && (p->edge || p->dither);
     const int need_alpha = !simple && (p->blend || kill);
-    const int fog = !simple && p->fog;
 
     const int big = 1 << 30;
     const int ls = p->clamp_s >= 0 ? (int)(p->clamp_s * 256) : big, lt = p->clamp_t >= 0 ? (int)(p->clamp_t * 256) : big;
@@ -323,7 +323,8 @@ INLINE void line(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint3
                 goto next;
         }
         if (fog) {
-            quad f = { factor(in[IN_SHADE_A].lo), factor(in[IN_SHADE_A].hi) };
+            quad f = alphas(in[IN_SHADE]);
+            f = (quad){ factor(f.lo), factor(f.hi) };
             out.lo += mulr(fog_color.lo - out.lo, f.lo);
             out.hi += mulr(fog_color.hi - out.hi, f.hi);
         }
@@ -351,14 +352,16 @@ next:
 
 typedef void line_fn(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb, unsigned frame);
 
-#define KNOWN(name, textured, smooth, shaded, simple) \
+#define KNOWN(name, textured, smooth, shaded, simple, fog) \
     static void name(const prim *t, const rdp_paint *p, int y, int x0, int x1, uint32_t *cb, float *zb, unsigned frame) \
-    { line(t, p, y, x0, x1, cb, zb, textured, smooth, shaded, simple, frame); }
-KNOWN(line_shade, 0, 0, 1, 1)
-KNOWN(line_texture, 1, 1, 0, 1)
-KNOWN(line_both, 1, 1, 1, 1)
-KNOWN(line_mixed_smooth, 1, 1, 1, 0)
-KNOWN(line_mixed, p->textured, p->smooth_tex, p->shaded, 0)
+    { line(t, p, y, x0, x1, cb, zb, textured, smooth, shaded, simple, fog, frame); }
+KNOWN(line_shade, 0, 0, 1, 1, 0)
+KNOWN(line_texture, 1, 1, 0, 1, 0)
+KNOWN(line_both, 1, 1, 1, 1, 0)
+KNOWN(line_shade_fog, 0, 0, 1, 1, 1)
+KNOWN(line_both_fog, 1, 1, 1, 1, 1)
+KNOWN(line_mixed_smooth, 1, 1, 1, 0, p->fog)
+KNOWN(line_mixed, p->textured, p->smooth_tex, p->shaded, 0, p->fog)
 
 static int is(rdp_equation e, int a, int b, int c, int d)
 {
@@ -367,12 +370,12 @@ static int is(rdp_equation e, int a, int b, int c, int d)
 
 static line_fn *choose(const rdp_paint *p)
 {
-    if (!p->blend && !p->edge && !p->dither && !p->fog && p->cycles == 1) {
+    if (!p->blend && !p->edge && !p->dither && p->cycles == 1) {
         if (p->textured && p->smooth_tex && is(p->color[0], IN_TEXEL, IN_ZERO, IN_SHADE, IN_ZERO))
-            return line_both;
+            return p->fog ? line_both_fog : line_both;
         if (p->color[0].c == IN_ZERO && p->color[0].d == IN_SHADE)
-            return line_shade;
-        if (p->textured && p->smooth_tex && p->color[0].c == IN_ZERO && p->color[0].d == IN_TEXEL)
+            return p->fog ? line_shade_fog : line_shade;
+        if (!p->fog && p->textured && p->smooth_tex && p->color[0].c == IN_ZERO && p->color[0].d == IN_TEXEL)
             return line_texture;
     }
     return p->textured && p->smooth_tex ? line_mixed_smooth : line_mixed;
@@ -408,6 +411,7 @@ static void draw_strip(int index, struct own *o)
 
         const rdp_paint *p = &R.paints[t->color];
         line_fn *fn = choose(p);
+        const int kind = fn == line_both || fn == line_both_fog ? RDP_BOTH : fn == line_shade || fn == line_shade_fog ? RDP_SHADED : fn == line_texture ? RDP_TEXTURED : RDP_MIXED;
         for (int y = y0; y < y1; y++) {
             float yc = (float)y + 0.5f;
             int lower = yc >= t->ymid;
@@ -418,12 +422,16 @@ static void draw_strip(int index, struct own *o)
             r = r < p->x0 ? p->x0 : r > p->x1 ? p->x1 : r;
             /* (a pixel belongs to who covers its middle: none twice, none left out between neighbours) */
             int x0 = (int)ceilf(l - 0.5f), x1 = (int)ceilf(r - 0.5f);
-            if (x0 < x1)
+            if (x0 < x1) {
+                o->pixels[kind] += x1 - x0;
                 fn(t, p, y, x0, x1, o->color + (y - top) * pitch, o->depth + (y - top) * pitch, R.frame);
+            }
         }
     }
+    double t0 = pi_now();
     for (int y = top; y < bottom; y++)
         memcpy(R.to + (size_t)y * (size_t)R.w, o->color + (y - top) * pitch, (size_t)R.w * 4);
+    o->copying += pi_now() - t0;
 }
 
 static void work(struct own *o)
@@ -438,6 +446,8 @@ static void work(struct own *o)
             abort();
         o->w = pitch;
     }
+    memset(o->pixels, 0, sizeof(o->pixels));
+    o->copying = 0;
     for (int i; (i = atomic_fetch_add(&R.next, 1)) < R.nstrips;)
         draw_strip(i, o);
 }
@@ -644,15 +654,26 @@ void rdp_draw(void)
     pthread_cond_broadcast(&R.go);
     pthread_mutex_unlock(&R.lock);
     work(&R.own[0]);
+    double t0 = pi_now();
     pthread_mutex_lock(&R.lock);
     while (R.busy > 0)
         pthread_cond_wait(&R.done, &R.lock);
     pthread_mutex_unlock(&R.lock);
+    R.waiting = pi_now() - t0;
 }
 
 void rdp_get_stats(rdp_stats *s)
 {
+    memset(s, 0, sizeof(*s));
     s->triangles = R.n;
     s->paints = R.npaints;
     s->threads = R.threads;
+    s->waiting = R.waiting;
+    for (int i = 0; i < R.threads; i++) {
+        for (int k = 0; k < RDP_KINDS; k++)
+            s->of_kind[k] += (double)R.own[i].pixels[k] / R.w / R.h;
+        s->copying += R.own[i].copying / R.threads;
+    }
+    for (int k = 0; k < RDP_KINDS; k++)
+        s->overdraw += s->of_kind[k];
 }
