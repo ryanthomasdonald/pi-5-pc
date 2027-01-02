@@ -35,9 +35,9 @@ $(BUILD)/hub-settings: $(SETTINGS) $(SRCS) $(HEADERS)
 	mkdir -p $(BUILD)
 	$(WITH) $(SETTINGS) $(SRCS) -o $@ $(LIBS) -lm -lpthread
 
-$(BUILD)/hub-copy: copy.c
+$(BUILD)/hub-copy: copy.c $(COMMON)/games.c $(COMMON)/games.h
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $(LDFLAGS) copy.c -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) copy.c $(COMMON)/games.c -I$(COMMON) -o $@
 
 $(BUILD)/hub-clone: clone.c
 	mkdir -p $(BUILD)

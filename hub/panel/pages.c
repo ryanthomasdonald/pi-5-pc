@@ -2,6 +2,7 @@
 #include "pages.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void number(char out[16], int v, const char *unit)
@@ -174,6 +175,42 @@ static void half_life(frame *f, const hub_state *s)
     game_foot(f, s, 0);
 }
 
+/* Mario's power: a cake of eight pieces, that goes round as the one on the TV. */
+static void power(frame *f, int cx, int cy, int r, int pieces)
+{
+    for (int y = -r; y <= r; y++)
+        for (int x = -r; x <= r; x++) {
+            int d = x * x + y * y, ax = abs(x), ay = abs(y);
+            if (d > r * r)
+                continue;
+            /* clockwise from the top: which eighth; and the cuts between them stay dark */
+            int piece = x >= 0 && y < 0 ? (ax < ay ? 0 : 1) : x >= 0 ? (ax > ay ? 2 : 3) : y >= 0 ? (ax < ay ? 4 : 5) : (ax > ay ? 6 : 7);
+            int cut = !x || !y || ax == ay;
+            fr_set(f, cx + x, cy + y, d > (r - 1) * (r - 1) || (piece < pieces && !cut && d < (r - 3) * (r - 3)));
+        }
+}
+
+static void mario_64(frame *f, const hub_state *s)
+{
+    char t[16];
+    power(f, 20, 20, 19, s->health < 0 ? 8 : (s->health * 8 + 50) / 100);
+    if (s->health < 0) {
+        playing(f, s, 44, "MARIO", "64");
+        return;
+    }
+    fr_text(f, 46, 0, 1, s->map, 1);
+    number(t, s->armour, "");
+    fr_text(f, 46, 11, 3, t, 1);
+    fr_text_right(f, FW, 21, 1, s->armour == 1 ? "STAR" : "STARS");
+    fr_text(f, 46, 34, 1, "COINS", 1);
+    number(t, s->ammo, "");
+    fr_text_right(f, FW, 34, 1, t);
+    fr_text(f, 46, 44, 1, "LIVES", 1);
+    number(t, s->cd_track, "");
+    fr_text_right(f, FW, 44, 1, t);
+    game_foot(f, s, 0);
+}
+
 static void machine(frame *f, const hub_state *s)
 {
     char t[32];
@@ -224,7 +261,8 @@ static void off(frame *f, const hub_state *s)
 
 const page PAGES[] = {
     { "home", home },           { "menu", menu },       { "doom", doom }, { "quake", quake },
-    { "half-life", half_life }, { "machine", machine }, { "setup", setup }, { "off", off },
+    { "half-life", half_life }, { "mario-64", mario_64 },
+    { "machine", machine }, { "setup", setup }, { "off", off },
 };
 const int NPAGES = sizeof(PAGES) / sizeof(PAGES[0]);
 

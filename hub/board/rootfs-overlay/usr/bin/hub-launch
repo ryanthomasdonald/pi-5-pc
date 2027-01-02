@@ -4,7 +4,7 @@
 #
 # The games are started by their own launchers, as on their own cards. Those look for
 # everything in /boot; here that is only a place to stand in for:
-#   Quake, Half-Life   their folders on the data drive (HUBDATA, /data)
+#   Quake, Half-Life, Mario 64   their folders on the data drive (HUBDATA, /data)
 #   DOOM               its built-in files (/usr/share/hub/doom); its launcher takes the
 #                      folder there from RDOOM_DATA
 # (mount --bind: the same files under a second name, nothing in between.)
@@ -27,7 +27,7 @@ export RDOOM_DATA=$DATA/DOOM RDOOM_DATA_DRIVE=$DATA RQUAKE_GAME_DIR=/boot RHL_GA
 # (a drive made before Quake's file had this setting: Quake/id1/slow-frames.txt, as Half-Life's)
 export RQUAKE_SLOW_LOG=1
 # The Pi 5 has no jack: a USB sound card if there is one, else HDMI. (Or see sound() below.)
-export RQUAKE_AUDIO_CARD=auto RHL_AUDIO_CARD=auto
+export RQUAKE_AUDIO_CARD=auto RHL_AUDIO_CARD=auto RM64_AUDIO_CARD=auto
 
 # The hub's menus ask the mouse for news every millisecond, as the kernel was told at the start. A game may
 # have been told another rate (its MOUSE_POLL_MS): then what is plugged in is let go and taken again.
@@ -101,6 +101,8 @@ play() {	# play GAME
 			card=RQUAKE_AUDIO_CARD; stats=RQUAKE_STATS ;;
 	half-life)	run=/usr/bin/rhl-launch; from=$DATA/Half-Life; env=rhl.env
 			card=RHL_AUDIO_CARD; stats=RHL_STATS ;;
+	mario-64)	run=/usr/bin/rm64-launch; from=$DATA/Mario-64; env=rm64.env
+			card=RM64_AUDIO_CARD; stats=RM64_STATS ;;
 	esac
 	log "$1: starting"
 	head -c 64 /dev/zero > "$HUB_STATUS"
@@ -145,7 +147,7 @@ while true; do
 	status=$?
 	choice=$(cat "$CHOICE" 2>/dev/null)
 	case $choice in
-	doom|quake|half-life)
+	doom|quake|half-life|mario-64)
 		last=$choice
 		play "$choice"
 		;;

@@ -15,12 +15,17 @@ HUBDATA: your games, a folder for each
                             Browse local files.) Your saved games are in it.
                rhl.env      its settings, explained in the file
 
+  Mario-64     your own Super Mario 64, the North American version, as a .z64 file (.n64 and
+               .v64 will do as well). Its name doesn't matter.
+               Saves        its saved games, all four files: made by itself
+               rm64.env     its settings, explained in the file
+
 DOOM has its settings in its menu, under Options.
 
 You can also put your games on a USB stick: with it plugged in, the hub's menu copies them
 ("Copy games from USB").
 
-From a game's own card (Raspberry DOOM, Quake, Half-Life): copy its folders to this drive as
+From a game's own card (Raspberry DOOM, Quake, Half-Life, Mario 64): copy its folders to this drive as
 they are. The hub moves them to where they belong at the next start, saved games as well.
 
 hub.env has the hub's own settings: fans, lights, front screen, network, sound, clock. The

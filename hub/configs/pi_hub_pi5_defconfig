@@ -1,5 +1,5 @@
 # The game hub - Raspberry Pi 5 (BCM2712, Cortex-A76), HDMI output.
-# As the games' own Pi 5 images (toolchain, kernel, settings), with all three in it.
+# As the games' own Pi 5 images (toolchain, kernel, settings), with all of them in it.
 BR2_aarch64=y
 BR2_cortex_a76=y
 
@@ -81,6 +81,9 @@ BR2_PACKAGE_RDOOM_LOADER=y
 BR2_PACKAGE_RQUAKE_QUAKE=y
 BR2_PACKAGE_RHL_ENGINE=y
 BR2_PACKAGE_RHL_GAMECODE=y
+# (without the cartridge's data)
+BR2_PACKAGE_RM64_GAME=y
+BR2_PACKAGE_RM64_GAME_PARTS=y
 
 # Bring-up/debug tools (not in a release: configs/release.fragment)
 BR2_PACKAGE_EVTEST=y

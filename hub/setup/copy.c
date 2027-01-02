@@ -6,7 +6,8 @@
  *
  * card: FROM is another HUBDATA: all of its folders. stick: whatever a person may have put on a
  * USB stick: folders as on HUBDATA or on a game's own card, or just a "valve" or "id1" folder, WADs,
- * soundfonts or a CD image (.cue and .bin) lying around, also in a folder called DOOM or Quake.
+ * soundfonts, a CD image (.cue and .bin) or Super Mario 64 (.z64) lying around, also in a folder called DOOM,
+ * Quake or Mario-64.
  *
  * What is on TO already stays as it is: a saved game is never overwritten. Files are written
  * under another name first, and get their own when they are on the disk for sure: a batch at a time, as
@@ -17,6 +18,8 @@
  * It talks to hub-setup, in lines: see setup.c.
  */
 #define _GNU_SOURCE
+#include "games.h"
+
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -37,7 +40,7 @@
 #define BATCH 256                       /* files, or... */
 #define BATCH_BYTES (64u << 20)
 
-enum { DOOM, QUAKE, HALF_LIFE, OTHER, GAMES };
+enum { DOOM, QUAKE, HALF_LIFE, MARIO_64, OTHER, GAMES };
 
 typedef struct {
     char *from, *to;    /* to: below the data drive */
@@ -129,9 +132,11 @@ static int half_life_part(const char *n)
 static const struct { const char *name, *to; int game; } folders[] = {
     { "WADs", "DOOM/WADs", DOOM }, { "SoundFonts", "DOOM/SoundFonts", DOOM }, { "rdoom", "DOOM/rdoom", DOOM },
     { "CD", "Quake/CD", QUAKE }, { "id1", "Quake/id1", QUAKE },
+    { "Saves", "Mario-64/Saves", MARIO_64 },
 }, files[] = {
     { "rdoom.env", "DOOM/rdoom.env", OTHER }, { "rquake.env", "Quake/rquake.env", OTHER },
-    { "rhl.env", "Half-Life/rhl.env", OTHER }, { "hub.env", "hub.env", OTHER },
+    { "rhl.env", "Half-Life/rhl.env", OTHER }, { "rm64.env", "Mario-64/rm64.env", OTHER },
+    { "hub.env", "hub.env", OTHER },
 };
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -149,11 +154,12 @@ static int has(const char *folder, const char *ending)
 }
 
 /* TOP: the drive itself. Or its folder for a game, where on a stick things may lie in any order. */
-enum { TOP, IN_DOOM, IN_QUAKE, IN_HALF_LIFE };
+enum { TOP, IN_DOOM, IN_QUAKE, IN_HALF_LIFE, IN_MARIO_64 };
 static int inside_of(const char *n)
 {
     return !strcasecmp(n, "DOOM") ? IN_DOOM : !strcasecmp(n, "Quake") ? IN_QUAKE
-         : !strcasecmp(n, "Half-Life") ? IN_HALF_LIFE : -1;
+         : !strcasecmp(n, "Half-Life") ? IN_HALF_LIFE
+         : !strcasecmp(n, "Mario-64") || !strcasecmp(n, "Mario 64") || !strcasecmp(n, "Super Mario 64") ? IN_MARIO_64 : -1;
 }
 
 static void find(const char *folder, int where)
@@ -207,6 +213,8 @@ static void find(const char *folder, int where)
             snprintf(t, sizeof(t), "DOOM/SoundFonts/%s", n), game = DOOM;
         else if ((ends(n, ".cue") || (cue && ends(n, ".bin"))) && ((C.stick && where == TOP) || where == IN_QUAKE))
             snprintf(t, sizeof(t), "Quake/CD/%s", n), game = QUAKE;
+        else if (C.stick && (where == TOP || where == IN_MARIO_64) && mario_rom(f) == 1)
+            snprintf(t, sizeof(t), "Mario-64/%s", n), game = MARIO_64;
         else if (where == IN_QUAKE)
             snprintf(t, sizeof(t), "Quake/%s", n), game = QUAKE;
         if (t[0])
@@ -238,6 +246,8 @@ static void tell(void)
         printf("line QUAKE: %s%s\n", C.cue ? "A CD IMAGE, " : "", amount(C.of[QUAKE], a));
     if (C.of[HALF_LIFE])
         printf("line HALF-LIFE: %s\n", amount(C.of[HALF_LIFE], a));
+    if (C.of[MARIO_64])
+        printf("line MARIO 64: %s\n", amount(C.of[MARIO_64], a));
 }
 
 static int room_for_it(void)
@@ -254,7 +264,7 @@ static int look(void)
     if (!C.n && !C.there) {
         printf("line NO GAMES FOUND ON THE STICK.\nline \n");
         printf("line WHAT THE HUB LOOKS FOR: A \"VALVE\" FOLDER, WADS, A QUAKE CD IMAGE\n");
-        printf("line (.CUE AND .BIN) OR ITS \"ID1\" FOLDER, OR FOLDERS AS ON HUBDATA.\n");
+        printf("line (.CUE AND .BIN) OR ITS \"ID1\" FOLDER, SUPER MARIO 64 (.Z64), OR FOLDERS AS ON HUBDATA.\n");
         printf("say BACK\n");
         return 0;
     }
@@ -279,7 +289,7 @@ static uint64_t copied;
 
 static void progress(const job *j)
 {
-    static const char *const names[GAMES] = { "DOOM", "QUAKE", "HALF-LIFE", "SETTINGS" };
+    static const char *const names[GAMES] = { "DOOM", "QUAKE", "HALF-LIFE", "MARIO 64", "SETTINGS" };
     static int last = -1;
     int percent = C.bytes ? (int)(copied * 99 / C.bytes) : 0;
     if (percent != last)

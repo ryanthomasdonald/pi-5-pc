@@ -1,9 +1,0 @@
-# Your own cartridge's data, and everything made with it
-*.z64
-*.n64
-*.v64
-/build/
-/build-*/
-/output*/
-/.buildroot/
-__pycache__/

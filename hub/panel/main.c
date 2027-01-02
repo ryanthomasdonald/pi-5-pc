@@ -34,7 +34,7 @@ static void on_signal(int n) { (void)n; stop = 1; }
 
 static const hub_state EXAMPLE = {
     .clock = "21:47", .ip = "192.168.1.50", .cpu_temp = 48, .cpu_load = 31, .fan_rpm = 2130,
-    .ssd_temp = 41, .ssd_used_gb = 38, .ssd_size_gb = 984, .on_ssd = 1, .percent = 43, .selected = "HALF-LIFE", .games = 3,
+    .ssd_temp = 41, .ssd_used_gb = 38, .ssd_size_gb = 984, .on_ssd = 1, .percent = 43, .selected = "HALF-LIFE", .games = 4,
 };
 
 /* What each game's page would show in play. */
@@ -49,6 +49,9 @@ static hub_state example_for(const char *name, const face *marine, hub_state s)
     } else if (!strcmp(name, "quake")) {
         strcpy(s.map, "E1M1");
         s.health = 87; s.armour = 100; s.ammo = 25; s.cd_track = 4;
+    } else if (!strcmp(name, "mario-64")) {
+        strcpy(s.map, "COOL MOUNTAIN");
+        s.health = 75; s.armour = 21; s.ammo = 48; s.cd_track = 7;
     } else {
         strcpy(s.map, "C1A0E");
         s.health = 100; s.armour = 45; s.ammo = 17;
@@ -81,7 +84,7 @@ static int preview(const char *dir, const char *wad)
         /* and a game that doesn't tell how it goes; a Pi that doesn't know the time */
         s.health = -1;
         s.clock[0] = 0;
-        if (page_named("doom") <= &PAGES[i] && &PAGES[i] <= page_named("half-life"))
+        if (page_named("doom") <= &PAGES[i] && &PAGES[i] <= page_named("mario-64"))
             bad |= picture(dir, &PAGES[i], "-playing", &s);
         if (&PAGES[i] == page_named("home")) {
             bad |= picture(dir, &PAGES[i], "-no-time", &s);

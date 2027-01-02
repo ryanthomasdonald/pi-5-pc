@@ -1,7 +1,7 @@
 # The game hub: plan
 
 One Raspberry Pi 5 in a SunFounder Pironman 5 case that starts into a menu of games:
-Raspberry DOOM, Raspberry Quake and Raspberry Half-Life. No desktop, no package manager.
+Raspberry DOOM, Raspberry Quake, Raspberry Half-Life and Super Mario 64. No desktop, no package manager.
 The case's screen, lights, fans and power button belong to it.
 
 This file says what was found out, what was decided and why, and what comes next.
@@ -102,7 +102,7 @@ hub/panel/                         the front of the case: screen, lights, fans, 
 hub/common/                        what several of them need: the font, settings, sensors
 hub/patches/                       the few changes of the games that only the hub needs, and one to the kernel
 hub/test/                          boots the image in an emulator
-games/doom, quake, half-life       the games' repositories, as submodules
+games/doom, quake, half-life, n64  the games' repositories, as submodules
 ```
 
 Submodules pin each game to a commit, so a hub image can always be built again. The games
@@ -133,6 +133,16 @@ keep working as images of their own.
   two Pis with nothing but a cable.
 * **DOOM's multiplayer plays with the standalone Raspberry DOOM from v2.0.1 on**: the lobby compares the version of the game
   itself (`LAN_GAME_VERSION`), not of the image.
+* **Mario 64** (2 January 2027) is in `games/n64`, [raspberry-64](https://github.com/ryanthomasdonald/raspberry-64), which is to have more games
+  of that console. It needs no patches but for the font of its statistics: it tells the panel how it goes by itself (`src/hub.c`; his
+  stars, coins and lives are where others have armour, ammo and the CD's track), and its launcher finds all it needs in `/boot`.
+* **Its program has the cartridge's pictures, sounds, music and animations in it**, 8 of 14 MB. They don't go into the image: after
+  compiling, `cartridge/cartridge.c` cuts them out and notes where in the cartridge each piece is from (28,000 pieces of 16 bytes or
+  more). When the game starts, its launcher puts the program together again in `/tmp`, from the player's own file in
+  `HUBDATA/Mario-64`: 0.2 s on a PC, and the same program to the last bit (both are checked by SHA-1). Looked for afterwards, in pieces
+  of 32 bytes: of 1,300 textures, samples and tunes nothing is left. What stays is what the decompiled source has in it: code, shapes,
+  which sample an instrument plays. To compile it one needs the cartridge's file as well; without it `hub/build.sh` leaves the game out.
+* **The menu's titles are 480 wide** now, not 640: four have to fit. For many more it will have to look different.
 * **Each game is pinned to a commit**: Quake (5a71d46) and Half-Life (0107928) to their `main`, since 1 January 2027. DOOM is still at
   470d199, on its branch `v2.0.2-display`. Keep that branch until it is merged and the hub has moved to DOOM's `main`: a commit that no
   branch has can't be fetched any more, and after a squash `main` doesn't have it. To move one on: `git -C games/doom fetch origin main && git -C games/doom checkout FETCH_HEAD`,

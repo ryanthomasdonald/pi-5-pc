@@ -7,9 +7,12 @@
 #   hub/build.sh hub-menu-rebuild all
 #                                 rebuild after changing hub/menu (Buildroot copies
 #                                 local sources once); rdoom-doom, rdoom-loader,
-#                                 rquake-quake, rhl-engine for the games
+#                                 rquake-quake, rhl-engine, rm64-game for the games
 #
 # The games are in games/, as git submodules (fetched here if they aren't there yet).
+# Super Mario 64 can only be built with a cartridge's data at hand: your own, the North American version, as
+# games/n64/mario-64/baserom.us.z64. Without it the hub is built without the game. (None of that data is in the
+# image: whoever plays puts a file of their own on HUBDATA.)
 # Buildroot is downloaded into .buildroot/ (or HUB_BUILDROOT=its folder) and builds into
 # output-hub/. The result is output-hub/images/sdcard.img.
 set -euo pipefail
@@ -27,11 +30,15 @@ if [ "${HUB_RELEASE:-0}" = 1 ]; then
 	OUT="${HUB_OUTPUT:-${ROOT}/output-hub-release}"
 fi
 
-for g in doom quake half-life; do
-	if [ ! -e "${ROOT}/games/${g}/buildroot/external.desc" ]; then
+for g in doom quake half-life n64; do
+	if [ -z "$(ls "${ROOT}/games/${g}" 2>/dev/null)" ]; then
 		git -C "${ROOT}" submodule update --init --depth 1 "games/${g}"
 	fi
 done
+MARIO="${ROOT}/games/n64/mario-64"
+if [ ! -e "${MARIO}/decomp/Makefile" ]; then
+	git -C "${ROOT}/games/n64" submodule update --init --depth 1 mario-64/decomp
+fi
 
 if [ ! -d "${BR_DIR}" ]; then
 	mkdir -p "${ROOT}/.buildroot"
@@ -45,13 +52,17 @@ fi
 
 export BR2_DL_DIR="${BR2_DL_DIR:-${ROOT}/.buildroot/dl}"
 EXTERNAL="${ROOT}/games/doom/buildroot:${ROOT}/games/quake/buildroot"
-EXTERNAL="${EXTERNAL}:${ROOT}/games/half-life/buildroot:${ROOT}/hub"
+EXTERNAL="${EXTERNAL}:${ROOT}/games/half-life/buildroot:${MARIO}/buildroot:${ROOT}/hub"
 make_br() { make -C "${BR_DIR}" O="${OUT}" BR2_EXTERNAL="${EXTERNAL}" "$@"; }
 
 # (Re)apply the configuration on the first run and whenever it changes. (This discards
 # local 'menuconfig' edits.)
 mkdir -p "${OUT}"
 cat "${CONFIG}" "${FRAGMENT}" > "${OUT}/hub_defconfig.new"
+if [ ! -e "${MARIO}/baserom.us.z64" ]; then
+	echo ">>> Without Super Mario 64: there is no ${MARIO}/baserom.us.z64"
+	sed -i '/^BR2_PACKAGE_RM64_GAME/d' "${OUT}/hub_defconfig.new"
+fi
 if [ -f "${OUT}/.config" ] && cmp -s "${OUT}/hub_defconfig.new" "${OUT}/hub_defconfig"; then
 	rm -f "${OUT}/hub_defconfig.new"
 else

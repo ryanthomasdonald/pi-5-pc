@@ -41,13 +41,17 @@ move() {
 	fi
 }
 old="WADs:DOOM/WADs SoundFonts:DOOM/SoundFonts rdoom:DOOM/rdoom rdoom.env:DOOM/rdoom.env
-	CD:Quake/CD rquake.env:Quake/rquake.env rhl.env:Half-Life/rhl.env"
-is_old() { for o in $old; do [ -e "$MNT/${o%%:*}" ] && return; done; return 1; }
+	CD:Quake/CD rquake.env:Quake/rquake.env rhl.env:Half-Life/rhl.env
+	Saves:Mario-64/Saves rm64.env:Mario-64/rm64.env"
+# (and a game file of the N64 that somebody put beside the folders instead of into one)
+roms() { for f in "$MNT"/*.[zZnNvV]64; do [ -f "$f" ] && echo "${f##*/}"; done; }
+is_old() { for o in $old; do [ -e "$MNT/${o%%:*}" ] && return; done; [ -n "$(roms)" ]; }
 arrange() {
 	echo "arranging the games' folders"
 	for o in $old; do
 		[ -e "$MNT/${o%%:*}" ] && move "${o%%:*}" "${o#*:}"
 	done
+	roms | while read -r f; do move "$f" "Mario-64/$f"; done
 	rm -f "$MNT/README.txt"		# (it says where they were)
 }
 

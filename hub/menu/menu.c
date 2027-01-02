@@ -8,8 +8,8 @@
  * Environment:
  *   HUB_DATA      the data drive (default /data)
  *   HUB_ART       the titles (default /usr/share/hub/menu)
- *   HUB_CHOICE    where to write the choice: doom, quake, half-life, usb, ssd, settings
- *                 or off                 (default /tmp/hub-choice)
+ *   HUB_CHOICE    where to write the choice: doom, quake, half-life, mario-64, usb, ssd,
+ *                 settings or off        (default /tmp/hub-choice)
  *   HUB_LAST      what was played last: the cursor starts there
  *   HUB_ENV       the hub's settings (default /run/hub/hub.env)
  *   HUB_ENV_CMD   who keeps them (default /usr/sbin/hub-env)
@@ -59,6 +59,7 @@ static item items[NITEMS] = {
     { .id = "doom", .top = { 255, 214, 96 }, .foot = { 196, 22, 8 } },
     { .id = "quake", .top = { 226, 178, 122 }, .foot = { 118, 62, 30 } },
     { .id = "half-life", .top = { 251, 126, 20 }, .foot = { 251, 126, 20 } },
+    { .id = "mario-64", .top = { 255, 84, 70 }, .foot = { 40, 84, 236 } },
     { .id = "usb", .name = "COPY GAMES FROM USB", .hidden = 1 },
     { .id = "ssd", .name = "INSTALL ON THE SSD", .hidden = 1 },
     { .id = "stats", .name = "STATS" },         /* (a switch: it is flipped here) */
@@ -266,8 +267,8 @@ int main(void)
     for (int i = 0; i < NGAMES; i++) {
         if (load_title(&items[i], art)) {
             fprintf(stderr, "menu: no title for %s in %s\n", items[i].id, art);
-            items[i].w = 640;
-            items[i].h = 90;
+            items[i].w = 480;
+            items[i].h = 70;
         }
         game_look(items[i].id, setting("HUB_DATA", "/data"), &items[i].note);
         if (!strcmp(last, items[i].id))

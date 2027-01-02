@@ -4,7 +4,8 @@ include $(sort $(wildcard $(BR2_EXTERNAL_PI_HUB_PATH)/package/*/*.mk))
 #
 # The hub's changes to the games (patches/), after Buildroot has copied their sources:
 # DOOM's menu gets a way out, and all three tell the front of the case how the game goes
-# (common/hub_status.h). Half-Life's statistics get the hub's font (DOOM and Quake have it).
+# (common/hub_status.h; Mario 64 does so by itself). Half-Life's and Mario 64's statistics get the
+# hub's font (DOOM and Quake have it).
 # All else that was changed here once is in the games themselves now. Their launchers'
 # few lines: board/post-build.sh.
 #
@@ -48,3 +49,11 @@ define HUB_PATCH_HALF_LIFE
 	cp $(HUB_STATUS_H) $(@D)/engine/platform/rpi/
 endef
 RHL_ENGINE_POST_RSYNC_HOOKS += HUB_PATCH_HALF_LIFE
+
+define HUB_PATCH_MARIO_64
+	cp $(BR2_EXTERNAL_PI_HUB_PATH)/common/font.h $(@D)/src/platform/hub_font.h
+	cp $(RM64_GAME_SITE)/src/platform/stats.c $(@D)/src/platform/stats.c
+	patch -d $(@D)/src/platform -p1 -s -N --no-backup-if-mismatch \
+		-i $(BR2_EXTERNAL_PI_HUB_PATH)/patches/half-life/0003-the-hubs-font.patch
+endef
+RM64_GAME_POST_RSYNC_HOOKS += HUB_PATCH_MARIO_64

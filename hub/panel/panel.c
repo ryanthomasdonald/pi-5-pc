@@ -4,7 +4,7 @@
  * What goes on is in HUB_RUN/now, one line:
  *   menu GAME      the menu is up, with this game chosen     (hub-menu)
  *   setup N        copying something, N percent of it done   (hub-setup)
- *   doom, quake, half-life   being played                    (hub-launch)
+ *   doom, quake, half-life, mario-64   being played          (hub-launch)
  *   off            shutting down                             (hub-launch)
  * How a game goes is in HUB_RUN/status, which the game itself writes (hub_status.h): ten
  * times a second the panel looks whether something changed there.
@@ -94,7 +94,7 @@ static double now(void)
 
 static void count_games(void)
 {
-    static const char *const ids[NGAMES] = { "doom", "quake", "half-life" };
+    static const char *const ids[NGAMES] = { "doom", "quake", "half-life", "mario-64" };
     P.state.games = 0;
     for (int i = 0; i < NGAMES; i++) {
         game_note n;
@@ -190,7 +190,7 @@ static int follow(double t)
  * launchers: those would be gone at once, and the game with them.) */
 static int end_games(void)
 {
-    static const char *const names[] = { "hub-menu", "hub-setup", "hub-settings", "rdoom", "rdoom-loader", "rquake", "xash3d" };
+    static const char *const names[] = { "hub-menu", "hub-setup", "hub-settings", "rdoom", "rdoom-loader", "rquake", "xash3d", "rm64" };
     int found = 0;
     DIR *d = opendir("/proc");
     if (!d)
@@ -265,7 +265,7 @@ static void turn(double t)
 static void draw(double t)
 {
     static const struct { const char *id, *name; } titles[] = {
-        { "doom", "DOOM" }, { "quake", "QUAKE" }, { "half-life", "HALF-LIFE" },
+        { "doom", "DOOM" }, { "quake", "QUAKE" }, { "half-life", "HALF-LIFE" }, { "mario-64", "MARIO 64" },
         { "usb", "USB STICK" }, { "ssd", "INSTALL" }, { "settings", "SETTINGS" },
         { "off", "SHUT DOWN" }, { "stats-on", "STATS: ON" }, { "stats-off", "STATS: OFF" } };
     hub_state *s = &P.state;
@@ -330,9 +330,9 @@ static void light(float warm, float dt)
 {
     static const struct { const char *id; colour c; } theme[] = {
         { "doom", { 1, 0.10f, 0.02f } }, { "quake", { 0.85f, 0.42f, 0.12f } },
-        { "half-life", { 1, 0.42f, 0 } } };
+        { "half-life", { 1, 0.42f, 0 } }, { "mario-64", { 0.06f, 0.2f, 1 } } };
     colour c = { 0.45f, 0.45f, 0.6f };
-    for (int i = 0; i < 3; i++)
+    for (size_t i = 0; i < sizeof(theme) / sizeof(theme[0]); i++)
         if (!strcmp(P.game, theme[i].id))
             c = theme[i].c;
     lights_set(&P.lit, P.at == AT_END || P.dark ? L_DARK : P.at != AT_GAME ? L_IN_MENU

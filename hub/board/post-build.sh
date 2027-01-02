@@ -7,6 +7,7 @@ set -eu
 HUB="$(cd "$(dirname "$0")/.." && pwd)"
 GAMES="$(cd "${HUB}/../games" && pwd)"
 common() { echo "${GAMES}/$1/buildroot/board/common"; }
+MARIO="${GAMES}/n64/mario-64"
 
 # Where the data drive goes, and where the games look (hub-launch)
 mkdir -p "${TARGET_DIR}/data" "${TARGET_DIR}/boot"
@@ -21,6 +22,9 @@ rm -f "${TARGET_DIR}/etc/init.d/S01seedrng" "${TARGET_DIR}/etc/init.d/S50crond"
 for f in doom/usr/bin/rdoom-launch doom/usr/sbin/rdoom-data doom/usr/sbin/rdoom-net \
 	quake/usr/bin/rquake-launch quake/usr/sbin/rquake-net half-life/usr/bin/rhl-launch half-life/usr/bin/rhl-coldplug; do
 	install -D -m 0755 "$(common "${f%%/*}")/rootfs-overlay/${f#*/}" "${TARGET_DIR}/${f#*/}"
+done
+for f in usr/bin/rm64-launch usr/bin/rm64-coldplug; do
+	install -D -m 0755 "${MARIO}/buildroot/board/rootfs-overlay/${f}" "${TARGET_DIR}/${f}"
 done
 # ...but for a few lines
 for p in doom quake half-life; do
@@ -55,6 +59,12 @@ echo 'RQUAKE_AUDIO_CARD=auto' | set_in "${D}/Quake/rquake.env"	# (the Pi 5 has n
 echo 'RQUAKE_VIDMODE=' | set_in "${D}/Quake/rquake.env"
 grep '^[A-Z]' "${GAMES}/half-life/buildroot/board/pi5/rhl.env" | set_in "${D}/Half-Life/rhl.env"
 
+# (Mario 64 may not be in this image: hub/build.sh)
+if [ -e "${TARGET_DIR}/usr/share/rm64/rm64.parts" ]; then
+	mkdir -p "${D}/Mario-64"
+	cp "${MARIO}/buildroot/board/bootfs/rm64.env" "${D}/Mario-64/"
+fi
+
 # Versions: the hub's, and the games' (their launchers look for theirs)
 version() {	# version FOLDER: "v1.0.0 2026", or the commit
 	echo "$(git -C "$1" describe --tags --always --dirty 2>/dev/null || echo unknown)" \
@@ -64,6 +74,7 @@ version "${HUB}" > "${TARGET_DIR}/etc/hub-version"
 version "${GAMES}/doom" > "${TARGET_DIR}/etc/rdoom-version"
 version "${GAMES}/quake" > "${TARGET_DIR}/etc/rquake-version"
 version "${GAMES}/half-life" > "${TARGET_DIR}/etc/rhl-version"
+version "${GAMES}/n64" > "${TARGET_DIR}/etc/rm64-version"
 # "Release" to these means no login on the TV when the game is quit: back to the menu
 echo hub > "${TARGET_DIR}/etc/rquake-release"
 echo hub > "${TARGET_DIR}/etc/rhl-release"

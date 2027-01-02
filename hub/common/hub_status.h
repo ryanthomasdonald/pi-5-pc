@@ -11,6 +11,8 @@
  *         hub->health = 87;
  *     }
  *
+ * Mario 64 has other things to count: armour is his stars, ammo his coins, cd_track his lives.
+ *
  * Whoever reads makes the rest out of it: the frame rate, that the player was hurt.
  *
  * SPDX-License-Identifier: MIT
