@@ -21,7 +21,6 @@
 #include "panel.h"
 #include "button.h"
 #include "fans.h"
-#include "games.h"
 #include "hub_status.h"
 #include "lights.h"
 #include "machine.h"
@@ -44,7 +43,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MENU_S 20       /* the menu's page stays this long after the last choice */
 #define DIM_S 60        /* then the screen is dimmed: these screens burn in */
 #define OUCH_S 0.8      /* the marine's face, when he was hurt */
 #define GONE_S 3        /* no new picture for so long: the game isn't there any more */
@@ -56,7 +54,7 @@ static struct {
     /* settings */
     int screen_on, flip, bright, sleep_min, in_games;
     double hold_s;
-    const char *data, *file;
+    const char *file;
     /* the parts */
     ssd1306 screen;
     int has_screen, button_fd, watch_fd;
@@ -69,7 +67,8 @@ static struct {
     char game[16];              /* chosen, or being played */
     double since;               /* the mode's start */
     double touched;             /* the last thing somebody did */
-    int turned;                 /* pages turned by hand; -1: none */
+    int turned;                 /* in a game: pages turned by hand; -1: none */
+    int stats;                  /* in the menu: the machine instead of the clock */
     double leaving;             /* asked to shut down at this time */
     int dim, dark;
     /* how the game goes */
@@ -95,17 +94,6 @@ static double now(void)
 
 /* ---- what goes on ---- */
 
-static void count_games(void)
-{
-    static const char *const ids[NGAMES] = { "doom", "quake", "half-life" };
-    P.state.games = 0;
-    for (int i = 0; i < NGAMES; i++) {
-        game_note n;
-        game_look(ids[i], P.data, &n);
-        P.state.games += n.ready;
-    }
-}
-
 static void look(double t)
 {
     char line[64] = "", what[16] = "", which[16] = "";
@@ -124,16 +112,10 @@ static void look(double t)
         return;
     if (m != P.at || m == AT_GAME)
         P.since = t;
-    if (m == AT_MENU && P.at != AT_MENU)
-        count_games();
     P.at = m;
     if (m != AT_END)
         snprintf(P.game, sizeof(P.game), "%s", game);
-    if (m == AT_MENU) {
-        game_note n;
-        game_look(P.game, P.data, &n);
-        P.state.missing = !n.ready;
-    } else if (m == AT_SETUP)
+    if (m == AT_SETUP)
         P.state.percent = which[0] ? atoi(which) : -1;
     P.turned = -1;
     P.touched = t;
@@ -240,21 +222,17 @@ static void shut_down(double t)
 
 /* ---- the screen ---- */
 
-static const char *page_now(double t)
+static const char *page_now(void)
 {
-    static const char *const at_menu[] = { "menu", "home", "machine" };
     if (P.at == AT_END)
         return "off";
     if (P.at == AT_START)
         return "home";
     if (P.at == AT_SETUP)
         return "setup";
-    if (P.at == AT_MENU) {
-        if (!strcmp(P.game, "settings-open"))   /* (nothing is chosen there: only these two) */
-            return at_menu[P.turned < 0 || P.turned % 2 == 0 ? 2 : 1];
-        int first = t - P.touched < MENU_S && P.game[0] ? 0 : 1;
-        return at_menu[P.turned < 0 ? first : P.turned % 3];
-    }
+    if (P.at == AT_MENU)        /* (in the settings: what one is just setting, if it is one of them) */
+        return !strcmp(P.game, "settings-clock") ? "home" : !strcmp(P.game, "settings-cool") || P.stats
+               ? "machine" : "home";
     int turned = P.turned < 0 ? P.in_games : P.turned % 3;
     return turned == 1 ? "machine" : turned == 2 ? "home" : P.game;
 }
@@ -262,26 +240,20 @@ static const char *page_now(double t)
 /* A short press: light first, then the next page. */
 static void turn(double t)
 {
-    if (!P.dark) {
-        if (P.turned < 0)       /* from the one that is on now */
-            P.turned = P.at == AT_MENU && !strcmp(P.game, "settings-open") ? 0 : P.at == AT_GAME ? P.in_games : !strcmp(page_now(t), "home") ? 1
-                     : P.at == AT_MENU && !strcmp(page_now(t), "machine") ? 2 : 0;
-        P.turned++;
-    }
+    if (!P.dark && P.at == AT_GAME)     /* the game, the machine, the clock */
+        P.turned = (P.turned < 0 ? P.in_games : P.turned) + 1;
+    else if (!P.dark)                   /* the clock, the machine */
+        P.stats = !P.stats;
     P.touched = t;
 }
 
 static void draw(double t)
 {
-    static const struct { const char *id, *name; } titles[] = {
-        { "doom", "DOOM" }, { "quake", "QUAKE" }, { "half-life", "HALF-LIFE" },
-        { "usb", "USB STICK" }, { "ssd", "INSTALL" }, { "settings", "SETTINGS" },
-        { "off", "SHUT DOWN" }, { "stats-on", "STATS: ON" }, { "stats-off", "STATS: OFF" } };
     hub_state *s = &P.state;
     frame f;
     fr_clear(&f);
     if (!P.dark) {
-        const char *name = page_now(t);
+        const char *name = page_now();
         const page *p = page_named(name);
         static double read_at;
         /* (a game's own page, while it tells how it goes, has nothing of this) */
@@ -292,12 +264,6 @@ static void draw(double t)
         s->marine = face_pick(&P.marine, s->health < 0 ? 100 : s->health,
                               P.hurt != 0);
         s->seconds = (int)(t - P.since);
-        s->selected[0] = 0;
-        for (size_t i = 0; i < sizeof(titles) / sizeof(titles[0]); i++)
-            if (!strcmp(P.game, titles[i].id)) {
-                strcpy(s->selected, titles[i].name);
-                s->not_a_game = i >= NGAMES;
-            }
         (p ? p : page_named("home"))->draw(&f, s);
     }
     if (P.file) {               /* (tests: into a file as well) */
@@ -384,7 +350,6 @@ static void read_settings(void)
 
 static void open_parts(void)
 {
-    P.data = setting_of("HUB_DATA", "/data");
     P.file = setting_of("HUB_SCREEN_FILE", NULL);
     P.turned = -1;
     P.at = AT_START;
@@ -392,7 +357,6 @@ static void open_parts(void)
     P.status_fd = -1;
     read_settings();
     faces_load(&P.marine, setting_of("HUB_WAD", "/usr/share/hub/doom/doom1.wad"));
-    count_games();
     lights_open(&P.lit, setting_of("HUB_LEDS", "/dev/leds0"));
     fans_open(&P.fan);
     P.button_fd = button_open();

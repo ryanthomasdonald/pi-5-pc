@@ -953,6 +953,17 @@ static int cases_auto(void) { return two_wires() && !strcmp(setting_of("HUB_CASE
 static int rear_auto(void) { return four_wires() && !strcmp(setting_of("HUB_CASE_FANS_SPEED", "auto"), "auto"); }
 static int any_auto(void) { return fan_auto() || cases_auto() || rear_auto(); }
 
+/* Where one is, for the front of the case: it shows the clock, or the machine, while one sets them. */
+static void tell(const char *where)
+{
+    const char *path = env("HUB_NOW", NULL);
+    FILE *f = path ? fopen(path, "w") : NULL;
+    if (!f)
+        return;
+    fprintf(f, "menu settings-%s\n", where);
+    fclose(f);
+}
+
 static void cooling(void)
 {
     static const row r[] = {
@@ -979,7 +990,9 @@ static void cooling(void)
           .unit = "T", .here = cases_auto, .instead = 1 },
         { R_PICK, "SSD COUNTS TOO", "A WARM SSD STARTS THE FANS AS WELL", "HUB_FAN_SSD", "1", .options = YES_NO, .here = any_auto },
         { .what = R_BACK, .label = "BACK" } };
+    tell("cool");
     rows("COOLING", r, COUNT(r), cooling_now);
+    tell("open");
     keep();
 }
 
@@ -1132,7 +1145,9 @@ static void clock_page(void)
         { R_PICK, "SHOWN WITH", "HERE, AND ON THE FRONT SCREEN", "HUB_CLOCK_12", "0", .options = hours },
         { R_PICK, "SET FROM THE INTERNET", "ONCE, WHEN THERE IS A NETWORK", "HUB_CLOCK_NET", "1", .options = YES_NO, .net = 1 },
         { .what = R_BACK, .label = "BACK" } };
+    tell("clock");
     rows("CLOCK", r, COUNT(r), clock_live);
+    tell("open");
     keep();
 }
 
@@ -1606,7 +1621,6 @@ int main(void)
         { R_PAGE, "MOUSE", "ITS SPEED, AND WHICH HAND", .open = mouse_page, .says = mouse_says },
         { R_PAGE, "CLOCK", "THE TIME ZONE, AND 12 OR 24 HOURS", .open = clock_page, .says = clock_now },
         { .what = R_BACK, .label = "BACK TO THE MENU" } };
-    const char *now_file = env("HUB_NOW", NULL);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGPIPE, SIG_IGN);
@@ -1619,11 +1633,7 @@ int main(void)
     }
     ri_init();
     pointer_open();
-    FILE *f = now_file ? fopen(now_file, "w") : NULL;
-    if (f) {
-        fprintf(f, "menu settings-open\n");
-        fclose(f);
-    }
+    tell("open");
     begun = now();
     rows("SETTINGS", home, COUNT(home), NULL);
     keep();

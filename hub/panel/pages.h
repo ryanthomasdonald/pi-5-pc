@@ -7,17 +7,21 @@
 
 typedef struct {
     /* the machine; negative or empty: not known, and left out */
-    char clock[8], half[4], ip[24]; /* "21:47"; or "9:47" and "PM" */
+    char clock[8], half[4], date[32]; /* "21:47"; or "9:47" and "PM"; "FRIDAY, JANUARY 1" */
     int twelve;                 /* ...as somebody wants it */
-    int cpu_temp, cpu_load, fan_rpm;
+    char ip[24], name[32], wifi[33]; /* address; the hub's name; the Wi-Fi's */
+    enum { NO_LINK, CABLE, WIFI } link; /* how it is connected, at that address */
+    int dbm;                    /* Wi-Fi: -40 is next to it, -85 barely; 0: not known */
+    int cpu_temp, cpu_load, cpu_mhz, core[4]; /* core: each one's load */
+    int ram_mb, ram_used_mb;
+    enum { POWER_UNKNOWN, POWER_FINE, POWER_LOW, POWER_WAS_LOW, TOO_HOT } power;
+    long up_s;
+    int fan_rpm, fan_percent;   /* the cooler's */
+    int case_fans;              /* percent; those that are only on or off: 0 or 100 */
+    int case_speed;             /* they have any speed */
     int fahrenheit;             /* how to show temperatures (they are in C here) */
     int ssd_temp, ssd_used_gb, ssd_size_gb; /* where the games are: */
     int on_ssd;                             /* ...an SSD, or a card */
-    /* the menu */
-    char selected[24];
-    int missing;                /* ...and its files aren't there */
-    int not_a_game;             /* ...or it is something else in the menu */
-    int games;
     int percent;                /* copying; -1: not known */
     /* the game being played */
     char map[24];

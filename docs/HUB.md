@@ -392,11 +392,13 @@ display that is linked with a game on a PC instead of libdrm, and enlarges pictu
 `hub/panel` is one program for screen, lights, fans and power button. Each part may be missing.
 `/tmp/hub-panel.log` says which ones it found. How they behave is set in the menu's "Settings".
 
-* **In the menu** the screen shows the game that is lit, and after a while the time; the lights
-  breathe in the game's colour. **In a game**: health, armour, ammo, map, frame rate and time played, and
+* **In the menu** there are two screens, and a short press of the power button goes from one to the other: the clock, with the date,
+  the temperature, the address and how the hub is connected (the Wi-Fi's strength in four steps, or a network socket for the
+  cable); and the machine, all that is known of it, a thing in each line. While one sets the clock or the fans, the one
+  that shows it is up. The lights breathe in the colour of the game that is lit. **In a game**: health, armour, ammo, map, frame rate and time played, and
   in Quake the CD's track; before a level starts, its name. The lights hold still, but flash when the
-  player is hurt, and are dark red when he is dead. The other pages are the Pi's temperatures, fan and
-  SSD, and the clock.
+  player is hurt, and are dark red when he is dead. The power button goes on to the machine, and the
+  clock.
 * The marine's face comes from the WAD: worse with less
   health, and it shows when he is hit.
 * **Such screens burn in**: it is dimmed after a minute without a change, and dark after ten in

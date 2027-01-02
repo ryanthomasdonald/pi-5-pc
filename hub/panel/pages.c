@@ -12,7 +12,7 @@ static void number(char out[16], int v, const char *unit)
         snprintf(out, 16, "%d%s", v, unit);
 }
 
-/* As much of a map's name as there is room for. */
+/* As much of a name as there is room for. */
 static void map_name(frame *f, int x, int y, int room, const char *name, int on)
 {
     char t[24];
@@ -63,6 +63,23 @@ static void playing(frame *f, const hub_state *s, int x, const char *name, const
     }
 }
 
+/* How strong the Wi-Fi is, in four steps, or a network socket: five dots high, as the text beside it.
+ * It ends at x1. */
+static void link_sign(frame *f, int x1, int y, const hub_state *s)
+{
+    static const char socket[5][10] = { "XXXXXXXXX", "X.X.X.X.X", "X.......X", "XX.....XX", ".XXXXXXX." };
+    if (s->link == CABLE)
+        for (int j = 0; j < 5; j++)
+            for (int i = 0; i < 9; i++)
+                fr_set(f, x1 - 9 + i, y + j, socket[j][i] == 'X');
+    /* (the same steps as in the settings) */
+    int bars = !s->dbm ? 0 : s->dbm > -55 ? 4 : s->dbm > -65 ? 3 : s->dbm > -75 ? 2 : 1;
+    for (int i = 0; s->link == WIFI && i < 4; i++) {
+        int h = i < bars ? i + 2 : 1;
+        fr_fill(f, x1 - 11 + i * 3, y + 5 - h, 2, h, 1);
+    }
+}
+
 static void home(frame *f, const hub_state *s)
 {
     char t[48];
@@ -76,27 +93,14 @@ static void home(frame *f, const hub_state *s)
         fr_text_centre(f, 64, 14, 4, s->clock);
     else
         fr_text_centre(f, 64, 16, 3, "PI HUB");
-    snprintf(t, sizeof(t), "%d GAME%s READY", s->games, s->games == 1 ? "" : "S");
-    fr_text_centre(f, 64, 44, 1, t);
+    fr_text_centre(f, 64, 44, 1, s->clock[0] ? s->date : "THE CLOCK IS NOT SET");
     if (s->cpu_temp >= 0) {
         warmth(t, s, s->cpu_temp);
-        fr_text(f, 0, 59, 1, t, 1);
+        fr_text(f, 1, 59, 1, t, 1);
     }
-    fr_text_right(f, FW, 59, 1, s->ip);
-}
-
-static void menu(frame *f, const hub_state *s)
-{
-    int sc = fr_text_width(3, s->selected) <= FW - 20 ? 3 : 2;
-    fr_text_centre(f, 64, 4, 1, s->not_a_game ? "PI HUB" : "SELECT GAME");
-    fr_fill(f, 0, 13, FW, 1, 1);
-    fr_text_centre(f, 64, 32 - 5 * sc / 2 + 3, sc, s->selected);
-    for (int i = 0; i < 4; i++) { /* arrows either side */
-        fr_fill(f, i, 35 - i, 1, 2 * i + 1, 1);
-        fr_fill(f, FW - 1 - i, 35 - i, 1, 2 * i + 1, 1);
-    }
-    fr_text_centre(f, 64, 57, 1, s->not_a_game ? "PRESS ENTER"
-                                 : s->missing ? "NOT INSTALLED" : "ENTER TO PLAY");
+    const char *at = s->ip[0] ? s->ip : "NO NETWORK";
+    fr_text_right(f, FW - 1, 59, 1, at);
+    link_sign(f, FW - 1 - fr_text_width(1, at) - 5, 59, s);
 }
 
 static void doom(frame *f, const hub_state *s)
@@ -184,30 +188,91 @@ static void half_life(frame *f, const hub_state *s)
     game_foot(f, s, 0);
 }
 
+/* All that is known of the machine: eight lines, a thing each. */
+#define LABEL 28                /* where what it is ends, and how it is begins */
 static void machine(frame *f, const hub_state *s)
 {
-    char t[32];
+    char t[48], u[16];
+    fr_text(f, 1, 0, 1, "CPU", 1);
     warmth(t, s, s->cpu_temp);
-    fr_text(f, 0, 0, 3, t, 1);
-    fr_text_right(f, FW, 0, 1, "CPU");
+    fr_text(f, LABEL, 0, 1, t, 1);
     number(t, s->cpu_load, "%");
-    fr_text_right(f, FW, 10, 1, t);
-    fr_text(f, 0, 23, 1, "FAN", 1);
-    number(t, s->fan_rpm, " RPM");
-    fr_text_right(f, FW, 23, 1, t);
-    fr_text(f, 0, 33, 1, s->on_ssd ? "SSD" : "CARD", 1);
-    if (s->ssd_size_gb > 0) {
-        fr_bar(f, 28, 31, 56, 9, (int)(100LL * s->ssd_used_gb / s->ssd_size_gb));
-        if (s->on_ssd) {
-            warmth(t, s, s->ssd_temp);
-            fr_text_right(f, FW, 33, 1, t);
+    fr_text_right(f, 84, 0, 1, t);
+    if (s->cpu_mhz > 0)
+        snprintf(t, sizeof(t), "%d.%d GHZ", s->cpu_mhz / 1000, s->cpu_mhz % 1000 / 100);
+    fr_text_right(f, FW - 1, 0, 1, s->cpu_mhz > 0 ? t : "-");
+
+    fr_text(f, 1, 8, 1, "CORES", 1);
+    for (int i = 0; i < 4; i++) {
+        int x = LABEL + 6 + i * 24, v = s->core[i] < 0 ? 0 : s->core[i] > 100 ? 100 : s->core[i];
+        fr_fill(f, x, 12, 21, 1, 1);
+        fr_fill(f, x, 8, 21 * v / 100, 5, 1);
+    }
+
+    fr_text(f, 1, 16, 1, "RAM", 1);
+    if (s->ram_mb > 0) {
+        int gb = (s->ram_mb + 512) / 1024;
+        if (s->ram_used_mb < 1024)
+            snprintf(t, sizeof(t), "%d MB / %d GB", s->ram_used_mb, gb);
+        else
+            snprintf(t, sizeof(t), "%d.%d / %d GB", s->ram_used_mb / 1024, s->ram_used_mb % 1024 * 10 / 1024, gb);
+        fr_text_right(f, FW - 1, 16, 1, t);
+    }
+
+    fr_text(f, 1, 24, 1, s->on_ssd ? "SSD" : "CARD", 1);
+    if (s->on_ssd && s->ssd_temp >= 0 && s->ssd_size_gb > 0) {
+        warmth(t, s, s->ssd_temp);
+        fr_text(f, LABEL, 24, 1, t, 1);
+    }
+    if (s->ssd_size_gb > 0)
+        snprintf(t, sizeof(t), "%d / %d GB", s->ssd_used_gb, s->ssd_size_gb);
+    else
+        snprintf(t, sizeof(t), "NO GAMES' DRIVE");
+    fr_text_right(f, FW - 1, 24, 1, t);
+
+    fr_text(f, 1, 32, 1, "FANS", 1);
+    if (s->fan_rpm < 0)
+        snprintf(t, sizeof(t), "-");
+    else if (!s->fan_rpm)
+        snprintf(t, sizeof(t), "OFF");
+    else
+        snprintf(t, sizeof(t), "%d RPM", s->fan_rpm);
+    fr_text(f, LABEL, 32, 1, t, 1);
+    if (s->case_fans >= 0) {
+        number(u, s->case_fans, "%");
+        snprintf(t, sizeof(t), "CASE %s", !s->case_fans ? "OFF" : s->case_speed ? u : "ON");
+        fr_text_right(f, FW - 1, 32, 1, t);
+    }
+
+    static const char *const power[] = { "-", "FINE", "LOW!", "WAS LOW", "TOO HOT!" };
+    fr_text(f, 1, 40, 1, "POWER", 1);
+    fr_text(f, LABEL + 6, 40, 1, power[s->power], 1);
+    if (s->up_s >= 0) {
+        long m = s->up_s / 60;
+        if (m >= 24 * 60)
+            snprintf(t, sizeof(t), "UP %ld D", m / 60 / 24);
+        else if (m >= 60)
+            snprintf(t, sizeof(t), "UP %ld:%02ld H", m / 60, m % 60);
+        else
+            snprintf(t, sizeof(t), "UP %ld MIN", m);
+        fr_text_right(f, FW - 1, 40, 1, t);
+    }
+
+    fr_text(f, 1, 48, 1, s->link == WIFI ? "WIFI" : s->link == CABLE ? "CABLE" : "NET", 1);
+    if (s->link == WIFI) {
+        int x1 = FW - 1;
+        if (s->dbm) {
+            snprintf(t, sizeof(t), "%d DBM", s->dbm);
+            fr_text_right(f, FW - 1, 48, 1, t);
+            x1 -= fr_text_width(1, t) + 6;
         }
-        snprintf(t, sizeof(t), "%d OF %d GB", s->ssd_used_gb, s->ssd_size_gb);
-        fr_text(f, 28, 44, 1, t, 1);
+        map_name(f, LABEL, 48, x1 - LABEL, s->wifi, 1);
     } else
-        fr_text(f, 28, 33, 1, "NO GAMES' DRIVE", 1);
-    fr_fill(f, 0, 54, FW, 1, 1);
-    fr_text(f, 0, 59, 1, s->ip[0] ? s->ip : "NO NETWORK", 1);
+        fr_text_right(f, FW - 1, 48, 1, s->link == CABLE ? "CONNECTED" : "NOT CONNECTED");
+
+    fr_text_right(f, FW - 1, 59, 1, s->ip);
+    map_name(f, 1, 59, FW - 8 - fr_text_width(1, s->ip), s->name, 1);
+    fr_fill(f, 1, 55, FW - 2, 1, 1);
 }
 
 static void setup(frame *f, const hub_state *s)
@@ -233,8 +298,8 @@ static void off(frame *f, const hub_state *s)
 }
 
 const page PAGES[] = {
-    { "home", home },           { "menu", menu },       { "doom", doom }, { "quake", quake },
-    { "half-life", half_life }, { "machine", machine }, { "setup", setup }, { "off", off },
+    { "home", home },   { "machine", machine }, { "doom", doom }, { "quake", quake },
+    { "half-life", half_life }, { "setup", setup }, { "off", off },
 };
 const int NPAGES = sizeof(PAGES) / sizeof(PAGES[0]);
 
