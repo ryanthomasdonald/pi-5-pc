@@ -88,7 +88,6 @@ static int preview(const char *dir, const char *wad)
                 hub_state e = example_for("machine", &m, EXAMPLE);
                 char more[16];
                 e.style = k;
-                e.ticks = 1;
                 for (int x = 0; x < LOADS; x++)
                     e.loads[x] = (int8_t)(x < 30 ? 2 + x % 5 : x < 90 ? 50 + x * 7 % 23 : 12 + x * 5 % 21);
                 snprintf(more, sizeof(more), "-%s", STATS[k].name);
@@ -566,6 +565,28 @@ static int test(void)
         bad |= wrong;
     }
     bad |= stats_named("something else") != 0;
+    for (int i = 1; i < NSTATS; i++) {      /* a fan that turns moves, and sends only itself */
+        frame f;
+        hub_state s = example_for("machine", NULL, EXAMPLE);
+        long most = 0, all = 0;
+        int wrong = 0;
+        s.style = i;
+        for (int n = 0; n <= 20; n++) {
+            s.turn = (float)(n % 10) / 10;
+            fr_clear(&f);
+            stats(&f, &s);
+            long before = k.bytes;
+            wrong |= ssd_show(&d, &f);
+            for (int y = 0; y < FH; y++)
+                for (int x = 0; x < FW; x++)
+                    wrong |= (k.ram[y / 8][x] >> (y % 8) & 1) != f.px[y][x];
+            if (n)
+                all += k.bytes - before, most = k.bytes - before > most ? k.bytes - before : most;
+        }
+        wrong |= !all || most > 120 || !stats_turn(&s);
+        printf("%-10s %s, %ld bytes at most\n", "turning", wrong ? "WRONG" : "ok", most);
+        bad |= wrong;
+    }
     bad |= test_button();
     bad |= test_settings();
     bad |= test_lights();

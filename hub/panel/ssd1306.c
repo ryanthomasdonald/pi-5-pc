@@ -87,9 +87,14 @@ int ssd_show(ssd1306 *s, const frame *f)
     for (int r = 0; r < FH / 8; r++) {
         if (s->known && !memcmp(now[r], s->shown[r], FW))
             continue;
-        const uint8_t where[] = { 0x21, 0, FW - 1, 0x22, r, FH / 8 - 1 };
-        memcpy(msg + 1, now[r], FW);
-        if (commands(s, where, sizeof(where)) || s->send(s->ctx, msg, sizeof(msg))) {
+        int a = 0, b = FW - 1;          /* only from the first to the last that changed */
+        while (s->known && now[r][a] == s->shown[r][a])
+            a++;
+        while (s->known && now[r][b] == s->shown[r][b])
+            b--;
+        const uint8_t where[] = { 0x21, (uint8_t)a, (uint8_t)b, 0x22, (uint8_t)r, FH / 8 - 1 };
+        memcpy(msg + 1, now[r] + a, (size_t)(b - a + 1));
+        if (commands(s, where, sizeof(where)) || s->send(s->ctx, msg, (size_t)(b - a + 2))) {
             s->known = 0;
             return -1;
         }

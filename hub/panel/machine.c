@@ -166,7 +166,6 @@ void machine_read(hub_state *s)
     last = up.tv_sec;
     memmove(s->loads, s->loads + 1, sizeof(s->loads) - sizeof(s->loads[0]));
     s->loads[LOADS - 1] = (int8_t)s->cpu_load;
-    s->ticks++;
     memory(s);
     fans_now(s);
     snprintf(mhz, sizeof(mhz), "%s/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", sensors_sys());

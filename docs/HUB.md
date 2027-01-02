@@ -396,7 +396,8 @@ display that is linked with a game on a PC instead of libdrm, and enlarges pictu
   the temperature, the address and how the hub is connected (the Wi-Fi's strength in four steps, or a network socket for the
   cable); and the stats: processor, memory, drive, fans and network. How they look is up to you (Settings, Front Screen, Stats): `LINES`, `DIALS`,
   `METERS`, `GRAPH` (the processor over two minutes) or `BOARD`, a small Pi. `LINES` says the most; the others leave some of it to the
-  picture. While one sets the clock, the fans or the front screen, the one
+  picture. The fan in them spins while the real one does, by its speed (while playing, a step each second:
+  that costs the game nothing). While one sets the clock, the fans or the front screen, the one
   that shows it is up. The lights breathe in the colour of the game that is lit. **In a game**: health, armour, ammo, map, frame rate and time played, and
   in Quake the CD's track; before a level starts, its name. The lights hold still, but flash when the
   player is hurt, and are dark red when he is dead. The power button goes on to the machine, and the

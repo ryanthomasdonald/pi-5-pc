@@ -62,26 +62,26 @@ static void case_fans(char out[16], const hub_state *s)
 /* C to percent, for a picture: from a cool room to where the Pi slows itself down */
 static int heat(int c) { return c < 0 ? -1 : c <= 20 ? 0 : c >= 85 ? 100 : (c - 20) * 100 / 65; }
 
-/* A fan, which goes on a bit each second while it turns. */
-static void fan_sign(frame *f, int cx, int cy, int r, int turn)
+/* A fan; `turn`: 0 to 1, from one blade to the next. */
+static void fan_sign(frame *f, int cx, int cy, int r, float turn)
 {
     for (int y = -r; y <= r; y++)
         for (int x = -r; x <= r; x++) {
-            float d = sqrtf((float)(x * x + y * y)), a = atan2f((float)y, (float)x) / (2 * PI) * 3 - d * 0.07f + turn * 0.25f;
+            float d = sqrtf((float)(x * x + y * y)), a = atan2f((float)y, (float)x) / (2 * PI) * 3 - d * 0.07f - turn;
             if (d <= r + 0.3f && (d < 1.5f || (d > 2.3f && a - floorf(a) < 0.52f)))
                 fr_set(f, cx + x, cy + y, 1);
         }
 }
 
 /* The same beside text: seven dots. */
-static void small_fan(frame *f, int x, int y, int turn)
+static void small_fan(frame *f, int x, int y, float turn)
 {
     static const char way[2][7][8] = {
         { "..XX...", "..XX...", ".....XX", "XX.X.XX", "XX.....", "...XX..", "...XX.." },
         { "....XX.", "XX..XX.", "XX.....", "...X...", ".....XX", ".XX..XX", ".XX...." } };
     for (int j = 0; j < 7; j++)
         for (int i = 0; i < 7; i++)
-            fr_set(f, x + i, y + j, way[turn & 1][j][i] == 'X');
+            fr_set(f, x + i, y + j, way[turn >= 0.5f][j][i] == 'X');
 }
 
 /* A bar lying on a line; something is never nothing. */
@@ -210,7 +210,7 @@ static void dials(frame *f, const hub_state *s)
     fr_text_centre(f, 81, 35, 1, t);
 
     dial(f, 112, 14, 14, s->fan_rpm == 0 ? 0 : s->fan_percent);
-    fan_sign(f, 112, 14, 7, s->fan_rpm > 0 ? s->ticks : 0);
+    fan_sign(f, 112, 14, 7, s->turn);
     fr_text_centre(f, 113, 26, 1, "FAN");
     cooler(t, s, "");
     fr_text_centre(f, 113, 35, 1, t);
@@ -259,7 +259,7 @@ static void meters(frame *f, const hub_state *s)
     meter(f, 110, 10, part(s->ssd_used_gb, s->ssd_size_gb));
     fr_text_centre(f, 115, 38, 1, s->on_ssd ? "SSD" : "CARD");
 
-    small_fan(f, 1, 45, s->fan_rpm > 0 ? s->ticks : 0);
+    small_fan(f, 1, 45, s->turn);
     cooler(t, s, " RPM");
     fr_text(f, 12, 46, 1, t, 1);
     case_fans(t, s);
@@ -303,7 +303,7 @@ static void graph(frame *f, const hub_state *s)
     low_bar(f, x, 46, 21, full);
     cooler(t, s, "");
     fr_text_right(f, FW - 1, 46, 1, t);
-    small_fan(f, FW - 1 - fr_text_width(1, t) - 10, 45, s->fan_rpm > 0 ? s->ticks : 0);
+    small_fan(f, FW - 1 - fr_text_width(1, t) - 10, 45, s->turn);
     foot_with(f, s, 1);
 }
 
@@ -343,7 +343,7 @@ static void board(frame *f, const hub_state *s)
     chip(f, 4, 11, 11, 17, part(s->ssd_used_gb, s->ssd_size_gb));
     if (s->link == WIFI)
         page_link(f, 15, 33, s);
-    fan_sign(f, 30, 42, 6, s->fan_rpm > 0 ? s->ticks : 0);
+    fan_sign(f, 30, 42, 6, s->turn);
 
     page_warmth(t, s, s->cpu_temp);
     fr_text_right(f, FW - 1, 0, fr_text_width(2, t) > 48 ? 1 : 2, t);
@@ -366,6 +366,8 @@ static void board(frame *f, const hub_state *s)
 
 const page STATS[] = { { "lines", lines }, { "dials", dials }, { "meters", meters }, { "graph", graph }, { "board", board } };
 const int NSTATS = sizeof(STATS) / sizeof(STATS[0]);
+
+int stats_turn(const hub_state *s) { return s->style > 0 && s->style < NSTATS && s->fan_rpm > 0; }
 
 int stats_named(const char *name)
 {

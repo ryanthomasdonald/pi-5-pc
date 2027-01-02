@@ -23,7 +23,7 @@ typedef struct {
     int ssd_temp, ssd_used_gb, ssd_size_gb; /* where the games are: */
     int on_ssd;                             /* ...an SSD, or a card */
     int style;                  /* how the machine is shown: one of STATS */
-    int ticks;                  /* one more each time it was read */
+    float turn;                 /* the fan in the picture: 0 to 1, from one blade to the next */
     int8_t loads[LOADS];        /* cpu_load, the last ones, now at the end; -1: not known */
     int percent;                /* copying; -1: not known */
     /* the game being played */
@@ -47,6 +47,7 @@ extern const page STATS[];
 extern const int NSTATS;
 int stats_named(const char *name);      /* 0, the first, if there is none of this name */
 void stats(frame *f, const hub_state *s);
+int stats_turn(const hub_state *s);     /* there is a fan in it, which turns */
 
 /* Parts of pages: */
 void page_number(char out[16], int v, const char *unit);        /* "-" if it isn't known */

@@ -46,6 +46,7 @@
 #define DIM_S 60        /* then the screen is dimmed: these screens burn in */
 #define OUCH_S 0.8      /* the marine's face, when he was hurt */
 #define GONE_S 3        /* no new picture for so long: the game isn't there any more */
+#define TURN_S 0.06     /* a turning fan is drawn so often */
 #define GIVE_UP_S 10    /* a game that doesn't end: shut down anyway */
 
 typedef enum { AT_START, AT_MENU, AT_SETUP, AT_GAME, AT_END } mode;
@@ -248,6 +249,13 @@ static void turn(double t)
     P.touched = t;
 }
 
+/* The stats are up, and the fan in them turns. (Not while a game is played: there it goes on a bit
+ * each second, with the numbers, which costs the game nothing.) */
+static int turning(void)
+{
+    return P.at == AT_MENU && !P.dark && (P.has_screen || P.file) && stats_turn(&P.state) && !strcmp(page_now(), "machine");
+}
+
 static void draw(double t)
 {
     hub_state *s = &P.state;
@@ -265,6 +273,13 @@ static void draw(double t)
         s->marine = face_pick(&P.marine, s->health < 0 ? 100 : s->health,
                               P.hurt != 0);
         s->seconds = (int)(t - P.since);
+        static double turned_at;
+        if (s->fan_rpm > 0) {   /* (half a turn a second when it is slow, to one and a half) */
+            float rate = 1.5f + 3.5f * (float)(s->fan_rpm < 8000 ? s->fan_rpm : 8000) / 8000;
+            s->turn += turning() ? rate * (float)(t - turned_at < 0.2 ? t - turned_at : 0.07) : 0.25f;
+            s->turn -= (float)(int)s->turn;
+        }
+        turned_at = t;
         (p ? p : page_named("home"))->draw(&f, s);
     }
     if (P.file) {               /* (tests: into a file as well) */
@@ -461,7 +476,8 @@ int panel_run(void)
                 P.button_fd = button_open();
         }
         /* (five times a second is enough for a counter to look alive) */
-        if ((changed && (P.at != AT_GAME || t - drawn >= 0.18)) || t - drawn >= 1) {
+        if ((changed && (P.at != AT_GAME || t - drawn >= 0.18)) || t - drawn >= 1 ||
+            (turning() && t - drawn >= TURN_S)) {
             drawn = t;
             draw(t);
             changed = 0;
@@ -479,7 +495,7 @@ int panel_run(void)
         int tells = P.at == AT_GAME && P.was.magic == HUB_STATUS_MAGIC;
         /* (an effect that goes on in a game: with what the panel wakes up for anyway) */
         poll(wait, 2, moving ? (P.at == AT_GAME && P.lit.games == L_GAMES_MOVING ? 100 : 33)
-                      : P.btn.since ? 50 : tells || changed ? 100 : 1000);
+                      : P.btn.since ? 50 : turning() ? (int)(TURN_S * 1000) + 1 : tells || changed ? 100 : 1000);
     }
     /* the end: all dark, or they would stay as they are for as long as there is power */
     if (P.has_screen)
