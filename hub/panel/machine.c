@@ -64,19 +64,6 @@ static void memory(hub_state *s)
     s->ram_used_mb = (int)((all - left) / 1024);
 }
 
-/* The Pi's own warnings, from its firmware (as "vcgencmd get_throttled"): too little voltage, too hot. */
-static void power(hub_state *s)
-{
-    static int fd = -2;
-    uint32_t m[7] = { sizeof(m), 0, 0x00030046, 4, 0, 0, 0 };  /* (size, a request; which, its size...) */
-    if (fd == -2)
-        fd = open("/dev/vcio", O_RDONLY | O_CLOEXEC);
-    s->power = POWER_UNKNOWN;
-    if (fd < 0 || ioctl(fd, _IOWR(100, 0, char *), m) < 0 || m[1] != 0x80000000u || !(m[4] & 0x80000000u))
-        return;
-    s->power = m[5] & 1 ? POWER_LOW : m[5] & 0xC ? TOO_HOT : m[5] & 0x10000 ? POWER_WAS_LOW : POWER_FINE;
-}
-
 /* The first address another computer could use, and what it belongs to; one a Pi gave itself
  * (169.254...) only if there is no other. */
 static void address(hub_state *s)
@@ -164,7 +151,6 @@ void machine_read(hub_state *s)
         disk_find(DISK_ROOT, disk);
     struct statvfs v;
     time_t t = time(NULL);
-    struct timespec up;
     char mhz[200];
 
     sensors_warmth(&cpu, &ssd);
@@ -172,14 +158,10 @@ void machine_read(hub_state *s)
     s->ssd_temp = ssd < 0 ? -1 : (int)(ssd + 0.5f);
     load(s);
     memory(s);
-    power(s);
     fans_now(s);
     snprintf(mhz, sizeof(mhz), "%s/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", sensors_sys());
     s->cpu_mhz = sensors_number(mhz);
     s->cpu_mhz = s->cpu_mhz > 0 ? (s->cpu_mhz + 500) / 1000 : -1;
-    clock_gettime(CLOCK_BOOTTIME, &up);
-    s->up_s = (long)up.tv_sec;
-    snprintf(s->name, sizeof(s->name), "%s", setting_of("HUB_NAME", "pi-hub"));
     s->ssd_size_gb = 0;
     s->on_ssd = !strncmp(disk, "nvme", 4);
     if (mounted("/data") && statvfs("/data", &v) == 0) {

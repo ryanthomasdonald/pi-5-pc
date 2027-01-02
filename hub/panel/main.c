@@ -33,9 +33,9 @@ static volatile sig_atomic_t stop;
 static void on_signal(int n) { (void)n; stop = 1; }
 
 static const hub_state EXAMPLE = {
-    .clock = "21:47", .date = "Friday, January 1", .ip = "192.168.1.50", .name = "pi-hub", .wifi = "Home", .link = WIFI,
+    .clock = "21:47", .date = "Friday, January 1", .ip = "192.168.1.50", .wifi = "Home", .link = WIFI,
     .dbm = -52, .cpu_temp = 48, .cpu_load = 31, .core = { 62, 18, 31, 12 }, .cpu_mhz = 2400, .ram_mb = 8064,
-    .ram_used_mb = 1130, .power = POWER_FINE, .up_s = 3 * 3600 + 42 * 60, .fan_rpm = 2130, .fan_percent = 45, .case_fans = 100,
+    .ram_used_mb = 1130, .fan_rpm = 2130, .fan_percent = 45, .case_fans = 100,
     .ssd_temp = 41, .ssd_used_gb = 38, .ssd_size_gb = 984, .on_ssd = 1, .percent = 43,
 };
 
