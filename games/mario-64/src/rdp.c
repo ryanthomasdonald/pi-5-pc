@@ -1238,8 +1238,9 @@ void rdp_clear_depth(int x0, int y0, int x1, int y1)
     box(CLEAR_DEPTH, x0, y0, x1, y1, 0);
 }
 
-/* What lies on a surface is a little nearer, or the two would flicker: so much of a unit, and two pixels' worth of its slope. */
-#define ABOVE_IT 0.5f
+/* What lies on a surface is a little nearer, or the two would flicker. By so many units that it may really be under it (the game
+ * knows the ground in whole units only), seen from any side: as many pixels farther down the slope; and two pixels more. */
+#define ABOVE_IT 1.25f
 
 void rdp_lens(float unit, float depth, int rim)
 {
@@ -1385,7 +1386,7 @@ void rdp_triangle(const rdp_paint *p, int changed, const rdp_vertex *a, const rd
     t->kind_of = t->how == HOW_BOTH || t->how == HOW_BOTH_FOG ? RDP_BOTH : t->how == HOW_SHADE || t->how == HOW_SHADE_FOG ? RDP_SHADED
                : t->how == HOW_TEXTURE ? RDP_TEXTURED : RDP_MIXED;
     const float q = fmaxf(a->q, fmaxf(b->q, c->q));
-    t->bias = p->decal ? 2 * (fabsf(dx[Z]) + fabsf(dy[Z])) + 4e-6f + R.depth * q * q * ABOVE_IT : 0;
+    t->bias = p->decal ? (2 + ABOVE_IT * R.unit * q) * (fabsf(dx[Z]) + fabsf(dy[Z])) + 4e-6f + R.depth * q * q * ABOVE_IT : 0;
     t->has_rim = 0;
     if (with_rim)
         add_rim(t, p, v);

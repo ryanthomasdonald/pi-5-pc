@@ -664,10 +664,28 @@ static void matrix(uint32_t how, const Mtx *m)
     G.mvp_old = 1;
 }
 
+/* Particles between where they were and where they are. Three corners are one; what is suddenly somewhere else is a new one. */
+static const Vtx *halfway(const Vtx *v, const Vtx *before, int n, Vtx *to)
+{
+    for (int i = 0; i < n; i++) {
+        const int first = i - i % 3;
+        float far = 0;
+        for (int k = 0; k < 3; k++)
+            far = fmaxf(far, fabsf(v[first].v.ob[k] - before[first].v.ob[k]));
+        to[i] = v[i];
+        for (int k = 0; k < 3 && far < 200; k++)
+            to[i].v.ob[k] = (v[i].v.ob[k] + before[i].v.ob[k]) / 2;
+    }
+    return to;
+}
+
 static void run(const Gfx *g)
 {
     const Gfx *back[32];
     int deep = 0;
+    /* particles, in between: their list of the step before, command by command beside this one */
+    const Gfx *twin = NULL;
+    int twin_deep = 0;
     _Static_assert(sizeof(Mtx) == 64, "matrices are floats (GBI_FLOATS)");
 
     for (;; g++) {
@@ -675,10 +693,18 @@ static void run(const Gfx *g)
         void *const ram = (void *)g->words.w1;
         const unsigned op = w0 >> 24;
 
+        if (twin && deep == twin_deep)
+            twin++;
+        if (twin && deep == twin_deep && ((uint32_t)twin->words.w0 != w0 || op == G_ENDDL))
+            twin = NULL;            /* (it was shorter, or this is the end) */
         switch (op) {
         case G_VTX: {
             int n = w0 >> 12 & 0xff;
-            load_corners(ram, (int)(w0 >> 1 & 0x7f) - n, n);
+            Vtx middle[VERTICES];
+            const Vtx *v = ram;
+            if (twin && deep == twin_deep && n <= VERTICES)
+                v = halfway(v, (const Vtx *)twin->words.w1, n, middle);
+            load_corners(v, (int)(w0 >> 1 & 0x7f) - n, n);
             break;
         }
         case G_TRI1:
@@ -694,6 +720,10 @@ static void run(const Gfx *g)
                 if (deep == 32)
                     return;
                 back[deep++] = g;
+            }
+            if (G.between && !twin && (twin = pi_tween_twin(ram)) != NULL) {
+                twin_deep = deep;
+                twin--;
             }
             g = (const Gfx *)(G.between ? pi_tween_list(ram) : ram) - 1;
             break;

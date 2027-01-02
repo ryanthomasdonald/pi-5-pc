@@ -11,11 +11,12 @@ picture, ALSA for the sound, evdev for the controllers. No desktop, no SDL, no O
 [Raspberry Half-Life](https://github.com/ryanthomasdonald/raspberry-half-life), and shares its hardware layer with them.
 
 > **Status: it plays on a real Pi 5**, at 1920x1200 and 60 pictures a second, with an N64 controller on a 4dapter and sound over HDMI, past
-> King Bob-omb and King Whomp so far. See "How far it is".
+> King Bob-omb and King Whomp, and in Cool, Cool Mountain so far. See "How far it is".
 
 * **60 pictures a second.** The game's world still moves 30 times a second, as on the N64: all that Mario does depends on it. Between
   every two of its steps another picture is drawn, with everything halfway from where it was to where it is. It costs no delay.
-  Where there is no time for it, it is left out, and the game keeps its speed. `RM64_FPS=30` is as it was.
+  Where there is no time for it, it is left out, and the game keeps its speed. `RM64_FPS=30` is as it was. Snow, shadows and the sky also
+  move between whole units, which are one pixel on the N64 and five or more here.
 * **Mario in full, near and far.** The N64 took a Mario with fewer corners from a few steps away on.
 * **1920x1200, drawn by all four cores.** One of the N64's pixels is exactly 5x5 of the screen's. Textures and colors are as on the N64.
 * **No gaps.** The levels have 5000 places where two surfaces do not quite meet, by a unit or two. One of the N64's pixels hid
@@ -87,10 +88,10 @@ On the card's `MARIO64` drive:
 
 ## How far it is
 
-**Tried on a real Pi 5** (2 January 2027), at 60 pictures a second: Bob-omb Battlefield and Whomp's Fortress with their kings, and the
-castle, 16,000 steps of the game. 99 of 100 had their picture in between; an average one took 8 to 9 ms of the 16.7 there are. 35 were
-late, the worst when the two kings blew up (68 and 128 ms). Shadows flickered, and one saw the gaps in the levels. All of that
-is mended since, and everything is drawn faster, but that is not tried there yet.
+**Tried on a real Pi 5** (January 2027), at 1920x1200 and 60 pictures a second: Whomp's Fortress with its king, Cool, Cool Mountain and the
+castle, 15,000 steps of the game without one late picture, or one left out. An average picture took 7 to 8 ms of the 16.7 there are, the
+slowest 13. (Bob-omb Battlefield with its king was before that, and slower.) Snow, and Mario's shadow on lifts, still jittered: that is
+mended since, but not tried there yet.
 
 **Tried on a PC**:
 
