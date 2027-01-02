@@ -83,6 +83,17 @@ static int preview(const char *dir, const char *wad)
         /* and a game that doesn't tell how it goes; a Pi that doesn't know the time */
         s.health = -1;
         s.clock[0] = 0;
+        if (&PAGES[i] == page_named("machine"))
+            for (int k = 0; k < NSTATS; k++) {
+                hub_state e = example_for("machine", &m, EXAMPLE);
+                char more[16];
+                e.style = k;
+                e.ticks = 1;
+                for (int x = 0; x < LOADS; x++)
+                    e.loads[x] = (int8_t)(x < 30 ? 2 + x % 5 : x < 90 ? 50 + x * 7 % 23 : 12 + x * 5 % 21);
+                snprintf(more, sizeof(more), "-%s", STATS[k].name);
+                bad |= picture(dir, &PAGES[i], more, &e);
+            }
         if (page_named("doom") <= &PAGES[i] && &PAGES[i] <= page_named("half-life"))
             bad |= picture(dir, &PAGES[i], "-playing", &s);
         if (&PAGES[i] == page_named("home")) {
@@ -541,6 +552,20 @@ static int test(void)
         printf("%-10s %s\n", PAGES[i].name, wrong ? "WRONG" : "ok");
         bad |= wrong;
     }
+    for (int i = 0; i < NSTATS; i++) {      /* each way of showing the stats is one of its own */
+        frame f, g;
+        hub_state s = example_for("machine", NULL, EXAMPLE);
+        int wrong = stats_named(STATS[i].name) != i;
+        for (int k = 0; k < NSTATS; k++) {
+            fr_clear(&f), fr_clear(&g);
+            s.style = i, stats(&f, &s);
+            s.style = k, stats(&g, &s);
+            wrong |= (memcmp(&f, &g, sizeof(f)) == 0) != (i == k);
+        }
+        printf("%-10s %s\n", STATS[i].name, wrong ? "WRONG" : "ok");
+        bad |= wrong;
+    }
+    bad |= stats_named("something else") != 0;
     bad |= test_button();
     bad |= test_settings();
     bad |= test_lights();

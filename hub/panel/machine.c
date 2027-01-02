@@ -157,6 +157,16 @@ void machine_read(hub_state *s)
     s->cpu_temp = cpu < 0 ? -1 : (int)(cpu + 0.5f);
     s->ssd_temp = ssd < 0 ? -1 : (int)(ssd + 0.5f);
     load(s);
+    /* (the graph's: not read for a while, in a game or in the dark, and it starts again) */
+    static time_t last;
+    struct timespec up;
+    clock_gettime(CLOCK_MONOTONIC, &up);
+    if (!last || up.tv_sec - last > 5)
+        memset(s->loads, -1, sizeof(s->loads));
+    last = up.tv_sec;
+    memmove(s->loads, s->loads + 1, sizeof(s->loads) - sizeof(s->loads[0]));
+    s->loads[LOADS - 1] = (int8_t)s->cpu_load;
+    s->ticks++;
     memory(s);
     fans_now(s);
     snprintf(mhz, sizeof(mhz), "%s/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", sensors_sys());

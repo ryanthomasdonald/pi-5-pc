@@ -231,7 +231,8 @@ static const char *page_now(void)
     if (P.at == AT_SETUP)
         return "setup";
     if (P.at == AT_MENU)        /* (in the settings: what one is just setting, if it is one of them) */
-        return !strcmp(P.game, "settings-clock") ? "home" : !strcmp(P.game, "settings-cool") || P.stats
+        return !strcmp(P.game, "settings-clock") ? "home" : !strcmp(P.game, "settings-cool") ||
+               !strcmp(P.game, "settings-front") || P.stats
                ? "machine" : "home";
     int turned = P.turned < 0 ? P.in_games : P.turned % 3;
     return turned == 1 ? "machine" : turned == 2 ? "home" : P.game;
@@ -333,6 +334,7 @@ static void read_settings(void)
     P.in_games = !strcmp(in_games, "machine") ? 1 : !strcmp(in_games, "clock") ? 2 : 0;
     P.state.fahrenheit = !strcmp(setting_of("HUB_TEMPERATURE", "C"), "F");
     P.state.twelve = setting_int("HUB_CLOCK_12", 0);
+    P.state.style = stats_named(setting_of("HUB_SCREEN_STATS", "lines"));
     P.hold_s = setting_int("HUB_HOLD_MS", 2000) / 1000.0;
     zone = setting_of("HUB_TZ", "UTC0");
     setenv("TZ", zone, 1);

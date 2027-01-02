@@ -5,6 +5,8 @@
 #include "face.h"
 #include "frame.h"
 
+#define LOADS 126               /* a dot each, and each a second */
+
 typedef struct {
     /* the machine; negative or empty: not known, and left out */
     char clock[8], half[4], date[32]; /* "21:47"; or "9:47" and "PM"; "FRIDAY, JANUARY 1" */
@@ -20,6 +22,9 @@ typedef struct {
     int fahrenheit;             /* how to show temperatures (they are in C here) */
     int ssd_temp, ssd_used_gb, ssd_size_gb; /* where the games are: */
     int on_ssd;                             /* ...an SSD, or a card */
+    int style;                  /* how the machine is shown: one of STATS */
+    int ticks;                  /* one more each time it was read */
+    int8_t loads[LOADS];        /* cpu_load, the last ones, now at the end; -1: not known */
     int percent;                /* copying; -1: not known */
     /* the game being played */
     char map[24];
@@ -36,5 +41,17 @@ typedef struct {
 extern const page PAGES[];
 extern const int NPAGES;
 const page *page_named(const char *name);
+
+/* The machine's page (stats.c), in several ways. */
+extern const page STATS[];
+extern const int NSTATS;
+int stats_named(const char *name);      /* 0, the first, if there is none of this name */
+void stats(frame *f, const hub_state *s);
+
+/* Parts of pages: */
+void page_number(char out[16], int v, const char *unit);        /* "-" if it isn't known */
+void page_warmth(char out[16], const hub_state *s, int c);
+void page_name(frame *f, int x, int y, int room, const char *name, int on);     /* as much as fits */
+void page_link(frame *f, int x1, int y, const hub_state *s);
 
 #endif

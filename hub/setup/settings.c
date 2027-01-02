@@ -1052,7 +1052,9 @@ static void front(void)
 {
     static const option sleep[] = { { "0", "NEVER" }, { "1", "1 MINUTE" }, { "2", "2 MINUTES" }, { "5", "5 MINUTES" },
             { "10", "10 MINUTES" }, { "20", "20 MINUTES" }, { "30", "30 MINUTES" }, { "60", "1 HOUR" }, { NULL, NULL } },
-        shows[] = { { "game", "THE GAME" }, { "machine", "THE MACHINE" }, { "clock", "THE CLOCK" }, { NULL, NULL } },
+        shows[] = { { "game", "THE GAME" }, { "machine", "THE STATS" }, { "clock", "THE CLOCK" }, { NULL, NULL } },
+        stats[] = { { "lines", "LINES" }, { "dials", "DIALS" }, { "meters", "METERS" }, { "graph", "GRAPH" }, { "board", "BOARD" },
+            { NULL, NULL } },
         units[] = { { "C", FONT_DEG "C" }, { "F", FONT_DEG "F" }, { NULL, NULL } },
         hold[] = { { "1000", "1 SECOND" }, { "2000", "2 SECONDS" }, { "3000", "3 SECONDS" }, { "5000", "5 SECONDS" }, { NULL, NULL } };
     static const row r[] = {
@@ -1060,13 +1062,17 @@ static void front(void)
         { R_NUMBER, "BRIGHTNESS", "IT DIMS AFTER A MINUTE WITHOUT A CHANGE: THESE SCREENS BURN IN", "HUB_SCREEN_BRIGHTNESS", "80",
           .least = 5, .most = 100, .step = 5, .unit = "%", .here = front_on },
         { R_PICK, "UPSIDE DOWN", NULL, "HUB_SCREEN_FLIP", "0", .options = YES_NO, .here = front_on },
+        { R_PICK, "STATS", "THE FRONT SCREEN SHOWS EACH WHILE YOU CHOOSE", "HUB_SCREEN_STATS", "lines", .options = stats,
+          .here = front_on },
         { R_PICK, "WHILE PLAYING", "THE POWER BUTTON, PRESSED SHORTLY, SHOWS THE OTHERS", "HUB_SCREEN_GAMES", "game", .options = shows,
           .here = front_on },
         { R_PICK, "GOES DARK AFTER", "IN THE MENU, THE LIGHTS AS WELL. THE POWER BUTTON WAKES THEM", "HUB_SCREEN_SLEEP", "10", .options = sleep },
         { R_PICK, "TEMPERATURES IN", NULL, "HUB_TEMPERATURE", "C", .options = units },
         { R_PICK, "SHUT DOWN AFTER", "HOLDING THE CASE'S POWER BUTTON FOR THIS LONG", "HUB_HOLD_MS", "2000", .options = hold },
         { .what = R_BACK, .label = "BACK" } };
+    tell("front");
     rows("FRONT SCREEN", r, COUNT(r), NULL);
+    tell("open");
     keep();
 }
 
